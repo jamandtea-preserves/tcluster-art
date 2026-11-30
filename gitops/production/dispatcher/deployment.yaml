@@ -1,0 +1,98 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: comfyui-dispatcher
+  labels:
+    app.kubernetes.io/name: comfyui
+    comfyui.jamandtea.net/type: dispatcher
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: comfyui
+      comfyui.jamandtea.net/type: dispatcher
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: comfyui
+        comfyui.jamandtea.net/type: dispatcher
+    spec:
+      serviceAccountName: comfyui-dispatcher
+      nodeSelector:
+        kubernetes.io/arch: amd64
+      containers:
+        - name: dispatcher
+          image: ghcr.io/your-org/comfyui-dispatcher:latest
+          ports:
+            - containerPort: 8080
+              name: http
+          env:
+            - name: NAMESPACE
+              value: comfyui
+            - name: WORKFLOWS_DIR
+              value: /app/workflows
+            - name: POOL_CONFIG
+              value: /app/config/pool-config.yaml
+            - name: COMFYUI_IMAGE
+              value: ghcr.io/your-org/comfyui-platform:latest
+            - name: MODELS_VOLUME
+              value: comfyui-models
+            - name: HOT_RELOAD
+              value: "true"
+            # Pool pod scheduling: "kai" (KAI Scheduler queue, schedulerName
+            # and PriorityClass per pool class) or "default".
+            - name: POOL_SCHEDULER
+              value: kai
+            # "false" keeps pool pods off nodes tainted
+            # node.jamandtea.net/preemptible.
+            - name: POOL_TOLERATE_PREEMPTIBLE
+              value: "true"
+            - name: OTEL_EXPORTER_OTLP_TRACES_ENDPOINT
+              value: http://otel-collector.observability.svc:4318/v1/traces
+            - name: OTEL_EXPORTER_OTLP_TRACES_PROTOCOL
+              value: http/protobuf
+            - name: OTEL_SERVICE_NAME
+              value: comfyui-dispatcher
+            - name: IMAGES_BUCKET
+              value: "your-bucket-images"
+            - name: AWS_REGION
+              value: "us-east-1"
+            - name: REDIS_ENDPOINT
+              value: "redis.example.svc"
+            - name: REDIS_PORT
+              value: "6379"
+            - name: ENABLE_JOBS_API
+              value: "true"
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 250m
+              memory: 768Mi
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 30
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 3
+            periodSeconds: 10
+          volumeMounts:
+            - name: workflows
+              mountPath: /app/workflows
+              readOnly: true
+            - name: pool-config
+              mountPath: /app/config
+              readOnly: true
+      volumes:
+        - name: workflows
+          configMap:
+            name: comfyui-workflows
+        - name: pool-config
+          configMap:
+            name: comfyui-pool-config

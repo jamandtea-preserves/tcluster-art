@@ -1,0 +1,19 @@
+{
+  "description": "Fast text-to-image with FLUX.2 [klein] 4B (distilled, 4 steps), 1024x1024 by default. Weights are Apache-2.0 (the 9B klein models are not). Lower-priority standard pool on a small GPU. peak_vram_mib is an estimate from published file sizes, not a measurement.",
+  "type": "generation",
+  "prompt": {"node": "4", "field": "text"},
+  "size": {
+    "width": {"node": "5", "field": "value"},
+    "height": {"node": "6", "field": "value"}
+  },
+  "extra": {
+    "seed": {"node": "9", "field": "noise_seed"},
+    "steps": {"node": "8", "field": "steps"}
+  },
+  "resources": {
+    "peak_vram_mib": 18688,
+    "peak_vram_source": "estimate-pending-measurement",
+    "peak_vram_notes": "Estimate, not measured. Sum of the published weight files (diffusion model 7392 MiB + Qwen3 4B text encoder 7672 MiB + FLUX.2 VAE 321 MiB = 15385 MiB), all resident under --highvram, plus 3 GiB for activations at 1024x1024 and CUDA context, rounded up to 256 MiB. The model card's ~13 GB figure assumes CPU offload of the text encoder. Measure on your cluster and replace.",
+    "pool_class": "standard"
+  }
+}

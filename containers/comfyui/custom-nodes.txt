@@ -1,0 +1,26 @@
+# Custom nodes to bake into the ComfyUI image.
+# One repo per line: <git URL> <commit SHA>. Lines starting with # are comments.
+# pinned 2026-11-29: each commit is the last one on the repo's default branch
+# on or before 2026-06-18 (GitHub commits API, until=2026-06-18T23:59:59Z);
+# the date after each line is that commit's date. The original deployment
+# cloned branch heads and kept no record, so these are the nearest match,
+# not a recovered record. Licences are as GitHub reports them. Bump a node by
+# replacing its SHA.
+# After adding a node, rebuild with: just build comfyui
+#
+# All node Python dependencies are resolved together via uv against
+# constraints.txt — if two nodes conflict, the build fails immediately.
+
+# --- Core ---
+https://github.com/ltdrdata/ComfyUI-Manager.git f92ce59d4bf2773453fc2771fae2b2614bb23e74  # 2026-06-18; GPL-3.0; repo moved to Comfy-Org/ComfyUI-Manager
+https://github.com/Fannovel16/comfyui_controlnet_aux.git 99f2a5ddcbdcd2b070f7446b453b7d70d7395e14  # 2026-05-15; Apache-2.0
+https://github.com/cubiq/ComfyUI_essentials.git 9d9f4bedfc9f0321c19faf71855e228c93bd0dc9  # 2025-04-14; MIT
+https://github.com/city96/ComfyUI-GGUF.git 6ea2651e7df66d7585f6ffee804b20e92fb38b8a  # 2026-01-12; Apache-2.0
+https://github.com/1038lab/ComfyUI-RMBG.git d7402513f23f58db7d56754b02a4f51a148b4941  # 2026-02-03; GPL-3.0
+https://github.com/ty0x2333/ComfyUI-Dev-Utils.git 38852e78803adfdb20c9fa477a88febb03440978  # 2025-11-01; MIT
+https://github.com/crystian/ComfyUI-Crystools.git 2f18256c5b5063937106f29a8e0a7db3ae3869b7  # 2025-10-26; MIT
+https://github.com/kijai/ComfyUI-Florence2.git 9ece3de914214c5f581d725167bc9d0eeb0d1120  # 2026-05-06; MIT
+https://github.com/PozzettiAndrea/ComfyUI-DepthAnythingV3.git 6b08cf418dff47430a72e07d0eec8fdb07d464b1  # 2026-05-19; MIT
+https://github.com/zade23/ComfyUI-MoGe2.git 4004e6bde627ddfb86624cea110d7da6f4838fe9  # 2026-03-17; licence not detected by GitHub; check the repo
+https://github.com/kijai/ComfyUI-KJNodes.git 7f43f2ce910a27971bdbbf3fb5a52081457f32e2  # 2026-06-18; GPL-3.0
+https://github.com/scraed/LanPaint.git d696d4814628732ae99fa7efeee93c3a128fa583  # 2026-05-21; GPL-3.0

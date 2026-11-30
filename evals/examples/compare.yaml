@@ -1,0 +1,77 @@
+# Compare two dispatcher workflows and a hosted OpenAI-compatible model
+# on the example eval set.
+#
+#   export DISPATCHER_URL=http://localhost:8080   # the platform dispatcher
+#   export OPENAI_API_KEY=...                     # for the hosted column
+#   imgevals run examples/compare.yaml
+#
+# The two comfyui-jobs providers fill a workflow's inputs from each
+# entry's normalized fields. The node IDs below follow ComfyUI's default
+# text-to-image graph (3 = KSampler, 5 = EmptyLatentImage, 6 and 7 =
+# positive and negative CLIPTextEncode). Adjust them to match the
+# workflows your dispatcher serves: open the workflow's API-format JSON
+# and find the nodes that hold the prompt, size and seed.
+schema_version: 1
+name: compare-workflows
+description: |
+  Two dispatcher workflows against a hosted reference, on the example set.
+
+eval_set:
+  source: file
+  path: eval-set.yaml
+
+providers:
+  - id: t2i-standard
+    type: comfyui-jobs
+    label: "Workflow: 30 steps"
+    params:
+      workflow: text-to-image
+      inputs:
+        "6": {text: "{{prompt}}"}
+        "7": {text: "{{negative_prompt}}"}
+        "5": {width: "{{width}}", height: "{{height}}"}
+        "3": {seed: "{{seed}}", steps: 30}
+
+  - id: t2i-fast
+    type: comfyui-jobs
+    label: "Workflow: 8 steps"
+    params:
+      workflow: text-to-image-fast
+      inputs:
+        "6": {text: "{{prompt}}"}
+        "7": {text: "{{negative_prompt}}"}
+        "5": {width: "{{width}}", height: "{{height}}"}
+        "3": {seed: "{{seed}}", steps: 8}
+
+  - id: hosted
+    type: openai-images
+    label: "Hosted model"
+    params:
+      base_url: https://api.openai.com/v1
+      api_key_env: OPENAI_API_KEY
+      model: gpt-image-1
+      # "auto" would send each entry's own size; this API only accepts
+      # a few fixed sizes, so pin one.
+      size: 1024x1024
+      quality: medium
+
+  # The dispatcher also serves the OpenAI Images API, with workflow
+  # names as models. Point an openai-images provider at it to test that
+  # path (entries with an input image go to /v1/images/edits):
+  #
+  # - id: dispatcher-openai
+  #   type: openai-images
+  #   params:
+  #     base_url: http://localhost:8080
+  #     api_key_env: DISPATCHER_API_KEY
+  #     model: text-to-image
+  #     size: auto
+  #     seed_param: extra_body.seed
+  #     negative_prompt_param: extra_body.negative_prompt
+
+# Empty: each entry uses its own seed. List seeds to run every entry
+# once per seed.
+seeds: []
+
+mlflow:
+  experiment: imgevals/compare-workflows

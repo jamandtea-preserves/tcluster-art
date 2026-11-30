@@ -1,0 +1,68 @@
+# Every environment-specific value for this deployment, in one place.
+# Edit these, then the `images:` block in kustomization.yaml, then:
+#   kubectl apply -k gitops/overlays/example
+# docs/deploying.md says what each value is for and what to use off tcluster.
+# This ConfigMap is local-config: kustomize reads it and does not apply it.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: values
+  annotations:
+    config.kubernetes.io/local-config: "true"
+data:
+  # --- Images (tags are set in the images: block of kustomization.yaml) ---
+  # ComfyUI image for dispatcher pool pods and dev instances.
+  comfyui-image: ghcr.io/your-org/comfyui-platform:latest
+
+  # --- Storage ---
+  # A ReadWriteMany StorageClass (EFS, NFS, Filestore, CephFS).
+  storage-class: your-rwx-storage-class
+  # S3 or S3-compatible buckets.
+  datasets-bucket: your-bucket-datasets
+  images-bucket: your-bucket-images
+  aws-region: us-east-1
+
+  # --- Cloud identity (EKS IRSA). Leave the placeholders and remove the
+  # annotation patches if you give pods S3 credentials another way. ---
+  dispatcher-role-arn: arn:aws:iam::<ACCOUNT_ID>:role/<cluster>-comfyui-dispatcher
+  platform-role-arn: arn:aws:iam::<ACCOUNT_ID>:role/<cluster>-comfyui-platform
+  training-role-arn: arn:aws:iam::<ACCOUNT_ID>:role/<cluster>-lora-training
+
+  # --- Services the platform talks to ---
+  redis-endpoint: redis.example.svc
+  redis-port: "6379"
+  mlflow-tracking-uri: http://mlflow.mlflow.svc:5000
+  mlflow-ui-url: http://mlflow.your-tailnet.ts.net
+  otel-traces-endpoint: http://otel-collector.observability.svc:4318/v1/traces
+
+  # --- Exposure ---
+  # Public dispatcher API (Gateway API HTTPRoute).
+  public-hostname: comfyui.example.com
+  external-api-url: https://comfyui.example.com
+  gateway-name: your-gateway
+  gateway-namespace: envoy-gateway-system
+  # Private platform UI/MCP endpoint (Tailscale operator hostname).
+  platform-private-hostname: comfyui-platform
+
+  # --- Secrets (External Secrets Operator) ---
+  secret-store: your-secret-store
+
+  # --- Scheduling ---
+  # "kai" or "default". With "default", also edit the KAI fields in
+  # gitops/platform/templates/deployment.yaml and gitops/platform/training/.
+  pool-scheduler: kai
+  # "false" keeps pool pods off nodes tainted node.jamandtea.net/preemptible.
+  pool-tolerate-preemptible: "true"
+
+  # --- deploy_workflow (GitOps loop) ---
+  # Off by default. "true" lets any caller of the platform service's MCP
+  # endpoint commit a workflow to repo-url and push it, using the token in
+  # the github-credentials secret. Without it, add workflows by hand
+  # (docs/guides/dispatcher.md, "Deploy the Workflow").
+  enable-deploy-workflow: "false"
+  repo-url: https://github.com/your-org/tcluster-art.git
+  git-branch: main
+  git-user-name: ci-bot
+  git-user-email: ci@example.com
+  # ArgoCD Application that syncs this overlay; empty to skip the refresh.
+  argocd-app: comfyui

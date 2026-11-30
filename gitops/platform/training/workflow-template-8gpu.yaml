@@ -1,0 +1,269 @@
+# 8-GPU variant of the LoRA training WorkflowTemplate.
+#
+# This file is the "8-GPU" variant of a family of four templates sized for
+# different DDP world sizes:
+#
+#   lora-training        (canonical)   num_gpus=1  cpu=4    memory=32Gi
+#   lora-training-2gpu   (sibling)     num_gpus=2  cpu=8    memory=64Gi
+#   lora-training-4gpu   (sibling)     num_gpus=4  cpu=16   memory=128Gi
+#   lora-training-8gpu   (this file)   num_gpus=8  cpu=32   memory=240Gi
+#
+# Why a family of 4 templates instead of one parameterized template?
+# Argo Workflows validates resources.requests/limits Quantity strings
+# against apimachinery's Quantity regex BEFORE substituting
+# {{workflow.parameters.X}} placeholders, so parameterizing
+# nvidia.com/gpu / cpu / memory with workflow params fails at submission
+# time with: "malformed workflow template ...: quantities must match the
+# regular expression ^([+-]?[0-9.]+)([eEinumkKMGTP]*[-+]?[0-9]*)$".
+# See argo-workflows#10362 and argo-workflows#12941 (both closed without
+# fix as of v3.7). There is no workaround — {{=...}} expression syntax,
+# sprig coercions, and podSpecPatch all fail the same way. The only
+# robust answer is to hardcode Quantity fields per template.
+#
+# The platform-service picks the matching templateRef name via
+# templateRefForGPUs() in internal/service/training.go based on
+# num_gpus in the submit request. The cpu/memory table lives in
+# resourcesForGPUs() in the same file and is the single source of truth
+# for what each variant template must hardcode — TestResourcesForGPUs
+# and TestEveryValidNumGPUsHasTemplate together prevent drift.
+#
+# IMPORTANT: the auto-caption and register-lora templates below are
+# copy-pasted byte-identically from the canonical lora-training template.
+# The ONLY intentional differences between variant files are:
+#   1. metadata.name
+#   2. train-lora.container.env.NUM_GPUS
+#   3. train-lora.container.resources.{requests,limits}
+# If you change anything else, change it in all 4 files in one commit.
+apiVersion: argoproj.io/v1alpha1
+kind: WorkflowTemplate
+metadata:
+  name: lora-training-8gpu
+  namespace: comfyui
+spec:
+  entrypoint: train
+  serviceAccountName: lora-training
+  arguments:
+    parameters:
+      # S3 bucket for datasets and training outputs. Set in the overlay
+      # (copied from the platform service's S3_BUCKET).
+      - name: datasets-bucket
+        value: "your-bucket-datasets"
+      - name: dataset-id
+      - name: base-model
+        value: "Qwen/Qwen-Image"
+      - name: trigger-word
+      - name: lora-name
+      - name: training-type
+        value: "character"
+      - name: steps
+        value: "1500"
+      - name: learning-rate
+        value: "1e-4"
+      - name: lora-rank
+        value: "16"
+      - name: resolution
+        value: "1024"
+      - name: skip-caption
+        value: "false"
+      - name: sample-prompts
+        value: ""
+      - name: sample-interval
+        value: "0"
+      - name: mlflow-experiment
+        value: ""
+  volumes:
+    - name: shared-models
+      persistentVolumeClaim:
+        claimName: comfyui-models
+    - name: dshm
+      emptyDir:
+        medium: Memory
+        sizeLimit: 8Gi
+  templates:
+    - name: train
+      steps:
+        - - name: caption
+            template: auto-caption
+            when: "{{workflow.parameters.skip-caption}} != true"
+        - - name: train-lora
+            template: train-lora
+        - - name: register
+            template: register-lora
+            arguments:
+              parameters:
+                - name: mlflow-run-id
+                  value: "{{steps.train-lora.outputs.parameters.mlflow-run-id}}"
+
+    - name: auto-caption
+      metadata:
+        labels:
+          kai.scheduler/queue: standard
+      container:
+        image: ghcr.io/your-org/comfyui-lora-trainer:latest
+        command: [python3, caption.py]
+        args:
+          - "--dataset-s3-uri=s3://{{workflow.parameters.datasets-bucket}}/datasets/{{workflow.parameters.dataset-id}}"
+          - "--mode={{workflow.parameters.training-type}}"
+          - "--trigger-word={{workflow.parameters.trigger-word}}"
+        resources:
+          requests:
+            nvidia.com/gpu: "1"
+            memory: 16Gi
+            cpu: "2"
+          limits:
+            nvidia.com/gpu: "1"
+      # KAI scheduler handles GPU pod scheduling. Its node-scale-adjuster
+      # component communicates with the Cluster Autoscaler to trigger scale-up.
+      # The kai.scheduler/queue label and schedulerName MUST both be present.
+      schedulerName: kai-scheduler
+      priorityClassName: standard
+      tolerations:
+        - key: nvidia.com/gpu
+          operator: Exists
+          effect: NoSchedule
+        - key: node.jamandtea.net/preemptible
+          operator: Exists
+          effect: NoSchedule
+
+    - name: train-lora
+      metadata:
+        labels:
+          kai.scheduler/queue: standard
+      # Captured on pod completion (success OR failure) and surfaced by the
+      # platform-service so the dashboard can render a live MLflow run link.
+      outputs:
+        parameters:
+          - name: mlflow-run-id
+            valueFrom:
+              path: /tmp/mlflow_run_id.txt
+              default: ""
+          - name: mlflow-run-url
+            valueFrom:
+              path: /tmp/mlflow_run_url.txt
+              default: ""
+      container:
+        image: ghcr.io/your-org/comfyui-lora-trainer:latest
+        command: [python3, run_training.py]
+        args:
+          - "--dataset-s3-uri=s3://{{workflow.parameters.datasets-bucket}}/datasets/{{workflow.parameters.dataset-id}}"
+          - "--base-model={{workflow.parameters.base-model}}"
+          - "--trigger-word={{workflow.parameters.trigger-word}}"
+          - "--output-name={{workflow.parameters.lora-name}}"
+          - "--steps={{workflow.parameters.steps}}"
+          - "--lr={{workflow.parameters.learning-rate}}"
+          - "--rank={{workflow.parameters.lora-rank}}"
+          - "--resolution={{workflow.parameters.resolution}}"
+          - "--sample-prompts={{workflow.parameters.sample-prompts}}"
+          - "--sample-interval={{workflow.parameters.sample-interval}}"
+        env:
+          - name: MLFLOW_TRACKING_URI
+            value: "http://mlflow.mlflow.svc:5000"
+          - name: MLFLOW_EXPERIMENT_NAME
+            # When mlflow-experiment param is set, all runs land in one
+            # experiment for side-by-side comparison. When empty (default),
+            # the trainer falls back to per-LoRA experiments.
+            value: "{{workflow.parameters.mlflow-experiment}}"
+          # Browser-facing MLflow URL used to construct the run link that the
+          # trainer writes to the mlflow-run-url output parameter.
+          - name: MLFLOW_UI_URL
+            value: "http://mlflow.your-tailnet.ts.net"
+          # Argo workflow metadata — tagged on the MLflow run so you can
+          # cross-link from a run back to the workflow that produced it.
+          - name: ARGO_WORKFLOW_NAME
+            value: "{{workflow.name}}"
+          - name: ARGO_WORKFLOW_NAMESPACE
+            value: "{{workflow.namespace}}"
+          # HF_TOKEN is required when the base model is downloaded from
+          # HuggingFace Hub at runtime (e.g. Qwen/Qwen-Image).
+          # Non-gated models ignore this; it is always safe to set.
+          - name: HF_TOKEN
+            valueFrom:
+              secretKeyRef:
+                name: hf-secrets
+                key: HF_TOKEN
+                optional: true
+          # NUM_GPUS drives the multi-GPU re-exec in run_training.py. When
+          # >1, the trainer relaunches itself under `accelerate launch` so
+          # the trainer's Accelerator picks up DDP rank/world-size env vars.
+          # Hardcoded per template — see the file header comment on why
+          # we can't parameterize this alongside resources.
+          - name: NUM_GPUS
+            value: "8"
+          # TORCH_COMPILE=0 disables torch.compile in trainer/loop.py. We ship the baseline
+          # without compile because on Qwen-Image NF4 + AdamW8bit, default
+          # mode compile pushes peak VRAM over the A100-40GB limit at step 2
+          # (Run #8 OOM'd with 11 MiB free after logging loss on step 1) and
+          # the cold-start compile itself takes ~10 minutes with 32 inductor
+          # workers. We can re-enable compile as a perf optimization after a
+          # clean baseline lands. Read by trainer/loop.py.
+          - name: TORCH_COMPILE
+            value: "0"
+        resources:
+          requests:
+            nvidia.com/gpu: "8"
+            memory: 240Gi
+            cpu: "32"
+            ephemeral-storage: 50Gi
+          limits:
+            nvidia.com/gpu: "8"
+        volumeMounts:
+          - name: shared-models
+            mountPath: /models
+            readOnly: true
+          - name: dshm
+            mountPath: /dev/shm
+      schedulerName: kai-scheduler
+      priorityClassName: standard
+      tolerations:
+        - key: nvidia.com/gpu
+          operator: Exists
+          effect: NoSchedule
+        - key: node.jamandtea.net/preemptible
+          operator: Exists
+          effect: NoSchedule
+
+    - name: register-lora
+      inputs:
+        parameters:
+          - name: mlflow-run-id
+            default: ""
+      metadata:
+        labels:
+          kai.scheduler/queue: standard
+      container:
+        image: ghcr.io/your-org/comfyui-lora-trainer:latest
+        command: [python3, register.py]
+        args:
+          - "--lora-name={{workflow.parameters.lora-name}}"
+          - "--source=s3://{{workflow.parameters.datasets-bucket}}/outputs/{{workflow.parameters.lora-name}}/{{workflow.name}}/"
+          - "--dest=/models/loras/"
+          - "--dataset-id={{workflow.parameters.dataset-id}}"
+          - "--training-type={{workflow.parameters.training-type}}"
+          - "--trigger-word={{workflow.parameters.trigger-word}}"
+          - "--base-model={{workflow.parameters.base-model}}"
+          - "--mlflow-run-id={{inputs.parameters.mlflow-run-id}}"
+        env:
+          - name: MLFLOW_TRACKING_URI
+            value: "http://mlflow.mlflow.svc:5000"
+        volumeMounts:
+          - name: shared-models
+            mountPath: /models
+      # The trainer image is amd64-only. Without this affinity the scheduler
+      # may place the pod on an ARM node, causing "exec format error".
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: kubernetes.io/arch
+                    operator: In
+                    values: ["amd64"]
+      schedulerName: kai-scheduler
+      priorityClassName: standard
+      tolerations:
+        - key: nvidia.com/gpu
+          operator: Exists
+          effect: NoSchedule
+        - key: node.jamandtea.net/preemptible
+          operator: Exists
+          effect: NoSchedule

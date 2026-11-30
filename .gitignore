@@ -1,0 +1,29 @@
+# Nix
+result
+result-*
+
+# direnv
+.direnv/
+
+# Editor
+.idea/
+.vscode/
+.claude/
+*.swp
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+*.tar
+
+# Dispatcher
+dispatcher/dispatcher
+dispatcher/workflows/bak/
+dispatcher/workflows/archive/
+/.agent-shell/
+.tmp/
+
+# Local agent context
+.augment-guidelines

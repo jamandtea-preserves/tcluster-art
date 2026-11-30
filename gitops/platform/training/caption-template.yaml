@@ -1,0 +1,46 @@
+apiVersion: argoproj.io/v1alpha1
+kind: WorkflowTemplate
+metadata:
+  name: dataset-caption
+  namespace: comfyui
+spec:
+  entrypoint: caption
+  serviceAccountName: lora-training
+  arguments:
+    parameters:
+      # S3 bucket for datasets and training outputs. Set in the overlay
+      # (copied from the platform service's S3_BUCKET).
+      - name: datasets-bucket
+        value: "your-bucket-datasets"
+      - name: dataset-id
+      - name: training-type
+        value: "character"
+      - name: trigger-word
+  templates:
+    - name: caption
+      metadata:
+        labels:
+          kai.scheduler/queue: standard
+      container:
+        image: ghcr.io/your-org/comfyui-lora-trainer:latest
+        command: [python3, caption.py]
+        args:
+          - "--dataset-s3-uri=s3://{{workflow.parameters.datasets-bucket}}/datasets/{{workflow.parameters.dataset-id}}"
+          - "--mode={{workflow.parameters.training-type}}"
+          - "--trigger-word={{workflow.parameters.trigger-word}}"
+        resources:
+          requests:
+            nvidia.com/gpu: "1"
+            memory: 16Gi
+            cpu: "2"
+          limits:
+            nvidia.com/gpu: "1"
+      schedulerName: kai-scheduler
+      priorityClassName: standard
+      tolerations:
+        - key: nvidia.com/gpu
+          operator: Exists
+          effect: NoSchedule
+        - key: node.jamandtea.net/preemptible
+          operator: Exists
+          effect: NoSchedule

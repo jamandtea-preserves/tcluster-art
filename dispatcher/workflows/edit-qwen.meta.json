@@ -1,0 +1,18 @@
+{
+  "description": "Single-image edit with Qwen-Image-Edit-2511 (bf16) and the Lightning 4-step LoRA. The input is scaled to about 1 megapixel and the output keeps its aspect ratio. Weights are Apache-2.0. peak_vram_mib is an estimate from published file sizes, not a measurement.",
+  "type": "edit",
+  "prompt": {"node": "8", "field": "prompt"},
+  "negative_prompt": {"node": "9", "field": "prompt"},
+  "image": {"node": "6", "field": "image"},
+  "extra": {
+    "seed": {"node": "13", "field": "seed"},
+    "steps": {"node": "13", "field": "steps"},
+    "megapixels": {"node": "7", "field": "megapixels"}
+  },
+  "resources": {
+    "peak_vram_mib": 57344,
+    "peak_vram_source": "estimate-pending-measurement",
+    "peak_vram_notes": "Estimate, not measured. Sum of the published weight files (diffusion model bf16 38968 MiB + Lightning LoRA 810 MiB + Qwen2.5-VL 7B fp8 text encoder 8950 MiB + VAE 242 MiB = 48970 MiB), all resident under --highvram, plus 8 GiB for activations (the reference latent doubles the sequence length) and CUDA context, rounded up to 256 MiB. Measure on your cluster and replace.",
+    "pool_class": "critical"
+  }
+}

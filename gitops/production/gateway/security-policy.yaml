@@ -1,0 +1,19 @@
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: SecurityPolicy
+metadata:
+  name: comfyui-api-auth
+  labels:
+    app.kubernetes.io/name: comfyui
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: comfyui-api
+  apiKeyAuth:
+    credentialRefs:
+      - group: ""
+        kind: Secret
+        name: gateway-api-key
+    extractFrom:
+      - headers:
+          - X-API-Key

@@ -1,0 +1,133 @@
+# The ArgoCD Applications we ran on tcluster's dev cluster, at the June 2026
+# snapshot, with the repository URL replaced. Kept as a record; it does not
+# apply to this repository as published.
+#
+# We split the platform into one Application per deployment boundary, each
+# pointing at its own overlay: gitops/overlays/dev/{shared,platform,production}.
+# This repository collapses those three overlays into gitops/overlays/example,
+# so the paths below do not exist here (nor does gitops/platform/ci; the CI
+# build is examples/ci-argo/). Use application.yaml instead, or split the
+# example overlay the same way.
+#
+# - comfyui-infra-dev (sync wave 0): the namespace. It creates the namespace,
+#   so it syncs first.
+# - comfyui-platform-dev (wave 1): the platform service, its UI, MCP server
+#   and the Argo Workflows templates for training, captioning and downloads.
+# - comfyui-production-dev (wave 1): the dispatcher, its pools and the
+#   workflows ConfigMap. Its name was the argocd-app value, so a workflow
+#   deploy refreshed production only.
+# - comfyui-ci-dev: the in-cluster image builds (examples/ci-argo/ here), in
+#   the argo-workflows namespace.
+#
+# These began in March 2026 as one Application per workflow and were renamed
+# to these boundaries on 2026-04-05. That evening, ArgoCD kept reporting the
+# shared models PVC out of sync: the provisioner sets spec.volumeName once the
+# claim binds, and a sync tried to clear it. Within an hour we tried
+# ignoreDifferences, a separate infra Application so the PVC had one owner,
+# RespectIgnoreDifferences and server-side apply. None is recorded as having
+# fixed it. Shortly after midnight we took the PVC out of ArgoCD instead: the
+# platform service creates it at startup if it is missing
+# (EnsureSharedModelsPVC in platform-service/internal/k8s/dispatcher.go).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: comfyui-infra-dev
+  namespace: argocd
+  labels:
+    app.kubernetes.io/name: comfyui
+    tcluster.jamandtea.net/cluster: dev
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/your-org/tcluster-art.git
+    targetRevision: main
+    path: gitops/overlays/dev/shared
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: comfyui
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: comfyui-platform-dev
+  namespace: argocd
+  labels:
+    app.kubernetes.io/name: comfyui
+    tcluster.jamandtea.net/cluster: dev
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/your-org/tcluster-art.git
+    targetRevision: main
+    path: gitops/overlays/dev/platform
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: comfyui
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: comfyui-production-dev
+  namespace: argocd
+  labels:
+    app.kubernetes.io/name: comfyui
+    tcluster.jamandtea.net/cluster: dev
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/your-org/tcluster-art.git
+    targetRevision: main
+    path: gitops/overlays/dev/production
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: comfyui
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: comfyui-ci-dev
+  namespace: argocd
+  labels:
+    app.kubernetes.io/name: comfyui-ci
+    tcluster.jamandtea.net/cluster: dev
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/your-org/tcluster-art.git
+    targetRevision: main
+    path: gitops/platform/ci
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argo-workflows
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true

@@ -1,0 +1,88 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1240 700" width="1240" height="700" font-family="Helvetica, Arial, sans-serif" role="img" aria-labelledby="t d">
+<title id="t">tcluster-art architecture</title>
+<desc id="d">People use a web UI and coding agents use an MCP server, both on the platform service, which runs ComfyUI dev instances and Argo Workflows jobs for captioning, LoRA training and model downloads. Game clients call the dispatcher through an authenticating gateway; it groups workflows into warm ComfyUI pools by base model and records every job in Redis and object storage. The evals harness harvests those jobs, replays them through the dispatcher and other image APIs, writes a side-by-side report and logs to MLflow, where LoRA training runs are logged too. Everything sits on a Kubernetes cluster with NVIDIA GPUs that this repository does not provide.</desc>
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#555"/></marker></defs>
+<rect width="1240" height="700" fill="#ffffff"/>
+<text x="20" y="38" font-size="22" font-weight="bold" fill="#1a1a1a">tcluster-art architecture</text>
+<text x="20" y="62" font-size="14" fill="#555">Snapshot, June 2026. Dashed outlines are not in this repository.</text>
+<rect x="40" y="90" width="280" height="58" rx="6" fill="#ffffff" stroke="#326ce5" stroke-width="2"/>
+<text x="54" y="112" font-size="15" font-weight="bold" fill="#1a1a1a">People</text>
+<text x="54" y="132" font-size="12.5" fill="#1a1a1a">Web UI in a browser, on the private network</text>
+<rect x="360" y="90" width="280" height="58" rx="6" fill="#ffffff" stroke="#326ce5" stroke-width="2"/>
+<text x="374" y="112" font-size="15" font-weight="bold" fill="#1a1a1a">Coding agents</text>
+<text x="374" y="132" font-size="12.5" fill="#1a1a1a">Claude Code, Claude Desktop, over MCP</text>
+<rect x="680" y="90" width="260" height="58" rx="6" fill="#ffffff" stroke="#326ce5" stroke-width="2" stroke-dasharray="6 4"/>
+<text x="694" y="112" font-size="15" font-weight="bold" fill="#1a1a1a">Game clients</text>
+<text x="694" y="132" font-size="12.5" fill="#1a1a1a">The applications we served</text>
+<rect x="980" y="90" width="220" height="58" rx="6" fill="#ffffff" stroke="#326ce5" stroke-width="2" stroke-dasharray="6 4"/>
+<text x="994" y="112" font-size="15" font-weight="bold" fill="#1a1a1a">Other image APIs</text>
+<text x="994" y="132" font-size="12.5" fill="#1a1a1a">OpenAI-compatible, to compare</text>
+<rect x="40" y="200" width="440" height="116" rx="6" fill="#e8effc" stroke="#326ce5" stroke-width="2"/>
+<text x="54" y="222" font-size="15" font-weight="bold" fill="#1a1a1a">Platform service (Go)</text>
+<text x="54" y="242" font-size="12.5" fill="#1a1a1a">REST API, web UI and MCP server</text>
+<text x="54" y="260" font-size="12.5" fill="#1a1a1a">Workspaces and ComfyUI dev instances</text>
+<text x="54" y="278" font-size="12.5" fill="#1a1a1a">Datasets, LoRA training, model downloads</text>
+<text x="54" y="296" font-size="12.5" fill="#1a1a1a">Deploy a workflow to git (opt-in)</text>
+<rect x="520" y="200" width="420" height="116" rx="6" fill="#e8effc" stroke="#326ce5" stroke-width="2"/>
+<text x="534" y="222" font-size="15" font-weight="bold" fill="#1a1a1a">Dispatcher (Go)</text>
+<text x="534" y="242" font-size="12.5" fill="#1a1a1a">Native, jobs and OpenAI-shaped image APIs</text>
+<text x="534" y="260" font-size="12.5" fill="#1a1a1a">Groups workflows into pools by base model</text>
+<text x="534" y="278" font-size="12.5" fill="#1a1a1a">Routes each request to the least-loaded pod</text>
+<text x="534" y="296" font-size="12.5" fill="#1a1a1a">Records every job in Redis and object storage</text>
+<rect x="980" y="200" width="220" height="116" rx="6" fill="#e8effc" stroke="#326ce5" stroke-width="2"/>
+<text x="994" y="222" font-size="15" font-weight="bold" fill="#1a1a1a">Evals harness (Go CLI)</text>
+<text x="994" y="242" font-size="12.5" fill="#1a1a1a">Harvests real requests</text>
+<text x="994" y="260" font-size="12.5" fill="#1a1a1a">Replays them across workflows</text>
+<text x="994" y="278" font-size="12.5" fill="#1a1a1a">and other image APIs</text>
+<text x="994" y="296" font-size="12.5" fill="#1a1a1a">Side-by-side HTML report</text>
+<rect x="40" y="380" width="210" height="74" rx="6" fill="#326ce5" stroke="#326ce5" stroke-width="2"/>
+<text x="54" y="402" font-size="15" font-weight="bold" fill="#ffffff">ComfyUI dev instances</text>
+<text x="54" y="422" font-size="12.5" fill="#ffffff">One per workspace, full UI</text>
+<text x="54" y="440" font-size="12.5" fill="#ffffff">GPU, started on demand</text>
+<rect x="270" y="380" width="210" height="74" rx="6" fill="#326ce5" stroke="#326ce5" stroke-width="2"/>
+<text x="284" y="402" font-size="15" font-weight="bold" fill="#ffffff">Argo Workflows jobs</text>
+<text x="284" y="422" font-size="12.5" fill="#ffffff">Caption, train, register,</text>
+<text x="284" y="440" font-size="12.5" fill="#ffffff">download models</text>
+<rect x="520" y="380" width="420" height="74" rx="6" fill="#326ce5" stroke="#326ce5" stroke-width="2"/>
+<text x="534" y="402" font-size="15" font-weight="bold" fill="#ffffff">Warm ComfyUI pools</text>
+<text x="534" y="422" font-size="12.5" fill="#ffffff">One pool per base checkpoint, headless, on GPU</text>
+<text x="534" y="440" font-size="12.5" fill="#ffffff">Placed by declared VRAM range (a bit of a hack)</text>
+<rect x="40" y="500" width="210" height="70" rx="6" fill="#f1f3f5" stroke="#555" stroke-width="2"/>
+<text x="54" y="522" font-size="15" font-weight="bold" fill="#1a1a1a">Shared model volume</text>
+<text x="54" y="542" font-size="12.5" fill="#1a1a1a">Checkpoints, LoRAs, inputs</text>
+<text x="54" y="560" font-size="12.5" fill="#1a1a1a">(read-write-many)</text>
+<rect x="270" y="500" width="210" height="70" rx="6" fill="#f1f3f5" stroke="#555" stroke-width="2"/>
+<text x="284" y="522" font-size="15" font-weight="bold" fill="#1a1a1a">Git + GitOps</text>
+<text x="284" y="542" font-size="12.5" fill="#1a1a1a">Workflows ConfigMap</text>
+<rect x="520" y="500" width="200" height="70" rx="6" fill="#f1f3f5" stroke="#555" stroke-width="2"/>
+<text x="534" y="522" font-size="15" font-weight="bold" fill="#1a1a1a">Object storage</text>
+<text x="534" y="542" font-size="12.5" fill="#1a1a1a">Datasets, checkpoints,</text>
+<text x="534" y="560" font-size="12.5" fill="#1a1a1a">job inputs and outputs</text>
+<rect x="740" y="500" width="200" height="70" rx="6" fill="#f1f3f5" stroke="#555" stroke-width="2"/>
+<text x="754" y="522" font-size="15" font-weight="bold" fill="#1a1a1a">Redis</text>
+<text x="754" y="542" font-size="12.5" fill="#1a1a1a">Job queue and</text>
+<text x="754" y="560" font-size="12.5" fill="#1a1a1a">job events stream</text>
+<rect x="980" y="500" width="220" height="70" rx="6" fill="#f1f3f5" stroke="#555" stroke-width="2"/>
+<text x="994" y="522" font-size="15" font-weight="bold" fill="#1a1a1a">MLflow</text>
+<text x="994" y="542" font-size="12.5" fill="#1a1a1a">Training runs and LoRAs,</text>
+<text x="994" y="560" font-size="12.5" fill="#1a1a1a">eval runs and reports</text>
+<rect x="40" y="610" width="1160" height="62" rx="6" fill="#fff6e6" stroke="#f59f00" stroke-width="2" stroke-dasharray="6 4"/>
+<text x="54" y="632" font-size="15" font-weight="bold" fill="#1a1a1a">Kubernetes cluster with NVIDIA GPUs: tcluster or your own (not in this repository)</text>
+<text x="54" y="652" font-size="12.5" fill="#1a1a1a">GPU Operator, KAI Scheduler, Argo Workflows, ArgoCD, Tailscale, Envoy Gateway, External Secrets, Prometheus</text>
+<line x1="180" y1="148" x2="180" y2="198" stroke="#555" stroke-width="1.8" marker-end="url(#a)"/>
+<line x1="440" y1="148" x2="400" y2="198" stroke="#555" stroke-width="1.8" marker-end="url(#a)"/>
+<text x="428" y="178" font-size="11.5" fill="#555" text-anchor="start">MCP</text>
+<line x1="810" y1="148" x2="810" y2="198" stroke="#555" stroke-width="1.8" marker-end="url(#a)"/>
+<text x="800" y="178" font-size="11.5" fill="#555" text-anchor="end">through a gateway with an API key</text>
+<line x1="480" y1="258" x2="518" y2="258" stroke="#555" stroke-width="1.8" marker-end="url(#a)"/>
+<line x1="978" y1="258" x2="942" y2="258" stroke="#555" stroke-width="1.8" marker-end="url(#a)"/>
+<text x="960" y="250" font-size="11.5" fill="#555" text-anchor="middle">replay</text>
+<line x1="1090" y1="198" x2="1090" y2="150" stroke="#555" stroke-width="1.8" marker-end="url(#a)"/>
+<line x1="145" y1="316" x2="145" y2="378" stroke="#555" stroke-width="1.8" marker-end="url(#a)"/>
+<line x1="375" y1="316" x2="375" y2="378" stroke="#555" stroke-width="1.8" marker-end="url(#a)"/>
+<line x1="730" y1="316" x2="730" y2="378" stroke="#555" stroke-width="1.8" marker-end="url(#a)"/>
+<line x1="900" y1="498" x2="1010" y2="318" stroke="#555" stroke-width="1.8" marker-end="url(#a)"/>
+<text x="958" y="470" font-size="11.5" fill="#555" text-anchor="start">harvest</text>
+<line x1="1150" y1="316" x2="1150" y2="498" stroke="#555" stroke-width="1.8" marker-end="url(#a)"/>
+<text x="1158" y="470" font-size="11.5" fill="#555" text-anchor="start">log runs</text>
+</svg>

@@ -1,0 +1,27 @@
+id: 00000000-0000-4000-8000-000000000003
+prompt: a small wooden cabin, watercolor
+seed: 1003
+input_images:
+  - filename: cabin-sketch.png
+    content_type: image/png
+    local_path: entries/00000000-0000-4000-8000-000000000003/input/0.png
+labels:
+  category: fixture
+native:
+  workflow: image-edit
+  inputs:
+    "3":
+      seed: 1003
+    "6":
+      text: a small wooden cabin, watercolor
+    "10":
+      image:
+        $file: cabin-sketch.png
+reference_outputs:
+  - index: 0
+    filename: image-edit_00001_.png
+    local_path: entries/00000000-0000-4000-8000-000000000003/reference/0.png
+source:
+  kind: dispatcher-event
+  event_type: job_completed
+  original_job_id: 00000000-0000-4000-8000-000000000003

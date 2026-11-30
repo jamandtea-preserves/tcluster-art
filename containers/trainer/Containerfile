@@ -1,0 +1,106 @@
+# pinned 2026-11-29: existing tag; Docker Hub shows it last pushed 2025-07-25, so this
+# digest is the one the snapshot pulled.
+FROM nvidia/cuda:12.9.1-runtime-ubuntu24.04@sha256:1287141d283b8f06f45681b56a48a85791398c615888b1f96bfb9fc981392d98
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    python3.12 python3.12-dev python3-pip python3.12-venv git curl \
+    libgl1 libglib2.0-0 \
+    gcc g++ && \
+    rm -rf /var/lib/apt/lists/*
+# `gcc`, `g++`, and `python3.12-dev` are all required at training time by
+# Triton (used by torch.compile) to JIT-compile CUDA driver utility modules
+# at the first transformer forward pass. The build sequence is:
+#
+#   1. Triton generates a C source file (cuda_utils.c) at /tmp
+#   2. Invokes gcc with: -I/usr/include/python3.12 (needs Python.h from
+#      python3.12-dev) and -I.../triton/backends/nvidia/include (bundled
+#      with the triton pip package)
+#   3. Links against -l:libcuda.so.1 (provided at runtime by the NVIDIA
+#      container runtime, NOT in the image)
+#   4. Outputs a .so file in /tmp that Triton imports
+#
+# Each missing piece is a separate failure mode that surfaces ~90 seconds
+# into a training run (after pod spin-up + NF4 model load + first forward).
+# History:
+#   - gcc/g++ were added after a run hit "Failed to find C compiler"
+#   - python3.12-dev was added after the next run hit "Python.h: No such file"
+# We expect this to be the final missing dep — libcuda.so.1 is mounted
+# by the NVIDIA device plugin at pod start, and the CUDA headers are
+# bundled inside the triton pip package, not the system include path.
+#
+# Image-size impact: python3.12-dev adds ~30 MB. Combined with gcc/g++
+# (~80 MB), the total build-tool footprint is ~110 MB on top
+# of the runtime base image. Irrelevant compared to the multi-GB CUDA +
+# PyTorch + Qwen-Image weights already in the image.
+
+# Install uv from Astral's official image for fast, deterministic Python
+# dependency resolution. uv catches version conflicts at resolve time
+# with clear error messages instead of mid-download.
+#
+# Pinned to a specific version (NOT :latest) so BuildKit's layer cache
+# isn't invalidated every time Astral ships a new uv release. Astral
+# cuts releases ~1-2x per week; an unpinned :latest busts this layer
+# and every layer below it, forcing ~5 GB of wheel downloads on every
+# rebuild. Bump this pin deliberately, the same way we bump any other
+# dependency. Latest release can be found at
+# https://github.com/astral-sh/uv/releases.
+# pinned 2026-11-29: digest added for the existing 0.11.6 tag (released 2026-04-09).
+COPY --from=ghcr.io/astral-sh/uv:0.11.6@sha256:b1e699368d24c57cda93c338a57a8c5a119009ba809305cc8e86986d4a006754 /uv /usr/local/bin/uv
+ENV UV_BREAK_SYSTEM_PACKAGES=1
+
+# PyTorch stack from the cu129 wheel index. cu128 was dropped from the
+# PyTorch download index (see https://download.pytorch.org/whl/) in early
+# April 2026 — torch 2.11.0 ships cu129 wheels, which are forward-compatible
+# with CUDA 12.9.1 drivers on the base image. (containers/comfyui/Containerfile
+# used the same cu129 index until it moved to cu130 for Blackwell GPUs.)
+#
+# BuildKit cache mount persists uv's wheel download cache across rebuilds.
+# The torch stack is ~3 GB of wheels; without the mount, a layer cache
+# miss means re-downloading all of that from download.pytorch.org.
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv pip install --system \
+    torch==2.11.0 \
+    torchvision==0.26.0 \
+    torchaudio==2.11.0 \
+    --index-url https://download.pytorch.org/whl/cu129
+
+# Trainer Python deps — diffusers + accelerate + peft + quantization stacks.
+# Pinned in requirements.txt; see that file for the bump procedure. Copied
+# before the Python sources so editing trainer code doesn't invalidate
+# the pip-install layer cache.
+#
+# Same cache-mount rationale as the torch install above: the HF stack is
+# another ~2 GB of wheels, and when requirements.txt changes even by one
+# line, the cache mount means uv reuses the existing wheel downloads
+# rather than re-fetching everything from PyPI.
+COPY requirements.txt /tmp/trainer-requirements.txt
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv pip install --system -r /tmp/trainer-requirements.txt
+
+# HuggingFace cache — container-local storage. For Qwen-Image the model
+# is downloaded from HuggingFace Hub on first run (~10 min).
+ENV HF_HOME="/tmp/hf_cache"
+
+# Copy flat-layout top-level modules and the trainer library package.
+COPY *.py /app/
+COPY trainer /app/trainer/
+WORKDIR /app
+
+# Smoke test: verify every critical import and validate the adapter registry.
+#
+# Note: `import pynvml` works because nvidia-ml-py (NVIDIA's official
+# binding) ships a top-level pynvml module. The community pynvml package
+# was deprecated upstream in favor of nvidia-ml-py.
+RUN python3 -c "\
+import torch; import torchvision; import torchaudio; \
+import diffusers; import accelerate; import peft; import transformers; \
+import bitsandbytes; import safetensors; \
+from optimum import quanto; import torchao; import pynvml; \
+from diffusers import FluxPipeline, QwenImagePipeline; \
+from transformers import AutoProcessor, LlavaForConditionalGeneration; \
+from trainer.adapters import resolve_adapter; \
+assert resolve_adapter('black-forest-labs/FLUX.1-dev').name == 'flux'; \
+assert resolve_adapter('Qwen/Qwen-Image').name == 'qwen_image'; \
+print('All imports OK, adapters resolve')"

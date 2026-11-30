@@ -1,0 +1,41 @@
+# Pinned 2026-04-14 as part of the diffusers-backend migration (see
+# docs/design/007-diffusers-training-backend.md).
+#
+# Every version here was verified directly against pypi.org/pypi/<pkg>/json
+# on 2026-04-14. Do NOT bump by memory or LLM assistance without a fresh
+# PyPI check — an earlier pass hallucinated optimum-quanto==0.5.3 (which
+# has never existed on PyPI; 0.2.x is the actual version line) and broke
+# the trainer build.
+#
+# Bump procedure:
+#   1. For each line, WebFetch https://pypi.org/pypi/<pkg>/json and confirm
+#      info.version matches what you're about to pin. Do not trust an agent.
+#   2. Update the pin, rebuild via argo submit on comfyui-build.yaml, and
+#      run Stage 1 (1-GPU Qwen) + Stage 2 (1-GPU Flux) to verify.
+#
+# torch, torchvision, torchaudio are NOT in this file — they're installed
+# in the Containerfile from the PyTorch cu129 wheel index, not PyPI.
+
+# HuggingFace core training stack
+accelerate==1.13.0
+diffusers==0.37.1
+peft==0.19.1
+transformers==5.5.4
+safetensors==0.7.0
+sentencepiece==0.2.1
+
+# Image loading (direct PIL, no HF datasets library needed)
+pillow==12.2.0
+
+# Quantization backends
+bitsandbytes==0.49.2
+optimum-quanto==0.2.7
+torchao==0.17.0
+
+# Observability — MLflow tracking + system metrics
+mlflow-skinny==3.11.1
+psutil==7.2.2
+nvidia-ml-py==13.595.45
+
+# AWS S3 for dataset + checkpoint storage
+boto3==1.42.91

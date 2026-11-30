@@ -1,0 +1,136 @@
+# pinned 2026-11-29: existing tag; Docker Hub shows it last pushed 2025-07-25, so this
+# digest is the one the snapshot pulled.
+FROM docker.io/nvidia/cuda:12.9.1-runtime-ubuntu24.04@sha256:1287141d283b8f06f45681b56a48a85791398c615888b1f96bfb9fc981392d98
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+# Install Python 3.12 and pip
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends \
+        python3.12 \
+        python3-pip \
+        python3.12-venv \
+        git \
+        libgl1 \
+        libglib2.0-0 \
+        libxcb1 \
+        && rm -rf /var/lib/apt/lists/*
+
+# Install uv for fast Python dependency resolution.
+# pinned 2026-11-29: was uv:latest; 0.11.21 is the last uv release before the
+# 2026-06-18 snapshot (published 2026-06-11).
+COPY --from=ghcr.io/astral-sh/uv:0.11.21@sha256:ff07b86af50d4d9391d9daf4ff89ce427bc544f9aae87057e69a1cc0aa369946 /uv /usr/local/bin/uv
+ENV UV_BREAK_SYSTEM_PACKAGES=1
+
+# Install PyTorch 2.10.0+cu130. cu130 required for torchvision compiled
+# ops (deform_conv2d etc.) on Blackwell sm_120 GPUs (g7e RTX PRO 6000).
+# cu129 torchvision lacked sm_120 kernels, causing BiRefNet CUDA errors.
+# Compatible with all fleet GPUs: A100 sm_80, L40S sm_89, H100 sm_90.
+RUN uv pip install --system --no-cache-dir \
+    torch==2.10.0 \
+    torchvision==0.25.0 \
+    torchaudio==2.10.0 \
+    --index-url https://download.pytorch.org/whl/cu130
+
+# Install xFormers.
+# pinned 2026-11-29: was unpinned; 0.0.35 (2026-02-20) is the last stable
+# release before the snapshot and requires torch>=2.10.
+RUN uv pip install --system --no-cache-dir xformers==0.0.35
+
+# PyPI resolution below is limited to packages published by the end of the
+# snapshot day, so a rebuild picks the versions current then rather than today's.
+# This is a date bound, not a lockfile.
+ARG UV_SNAPSHOT_CUTOFF=2026-06-18T23:59:59Z
+
+# Clone ComfyUI v0.20.1 (upgraded from v0.16.3 — see design doc 017)
+# pinned 2026-11-29: tag v0.20.1 is commit 64b8457f (2026-04-27); the build fails
+# if the tag ever points elsewhere. The repo now lives at Comfy-Org/ComfyUI and
+# GitHub redirects the old URL.
+RUN git clone --depth 1 --branch v0.20.1 https://github.com/comfyanonymous/ComfyUI.git /app && \
+    test "$(git -C /app rev-parse HEAD)" = 64b8457f55cd7fb54ca7a956d9c73b505e903e0c
+
+# Copy constraints file and install ComfyUI deps
+COPY constraints.txt /app/constraints.txt
+RUN uv pip install --system --no-cache-dir \
+    --exclude-newer "$UV_SNAPSHOT_CUTOFF" \
+    --constraint /app/constraints.txt \
+    -r /app/requirements.txt
+
+# Clone custom nodes (deps installed separately below).
+# Each line of custom-nodes.txt is "<repo URL> <commit SHA>"; the commit is
+# fetched directly so the build gets that exact tree.
+COPY custom-nodes.txt /tmp/custom-nodes.txt
+RUN while IFS= read -r line || [ -n "$line" ]; do \
+        line=${line%%#*}; \
+        set -- $line; \
+        [ $# -eq 0 ] && continue; \
+        repo=$1; commit=${2:?missing commit for $1}; \
+        node_name=$(basename "$repo" .git); \
+        dest="/app/custom_nodes/$node_name"; \
+        echo "Cloning custom node: $node_name @ $commit"; \
+        git init -q "$dest" && \
+        git -C "$dest" fetch -q --depth 1 "$repo" "$commit" && \
+        git -C "$dest" checkout -q FETCH_HEAD || exit 1; \
+    done < /tmp/custom-nodes.txt
+
+# Run install.py scripts (some nodes need post-clone setup)
+RUN find /app/custom_nodes -maxdepth 2 -name install.py -exec python3 {} \;
+
+# Install ALL custom node Python deps in one resolution pass.
+# uv resolves all requirements.txt files simultaneously, catching conflicts
+# at build time instead of runtime. Constraints protect torch/CUDA versions.
+RUN --mount=type=cache,target=/root/.cache/uv \
+    requirements=$(find /app/custom_nodes -name requirements.txt -printf "-r %p "); \
+    if [ -n "$requirements" ]; then \
+        uv pip install --system --no-cache-dir \
+            --exclude-newer "$UV_SNAPSHOT_CUTOFF" \
+            --constraint /app/constraints.txt \
+            $requirements; \
+    fi
+
+# Pre-cache the BiRefNet-general model for background-removal workflows.
+# The RMBG node (AILab_BiRefNet.py) expects files from 1038lab/BiRefNet
+# at /app/models/RMBG/BiRefNet/ — matching its base_cache_dir + cache_dir.
+# This is baked into the image (not PVC) because birefnet.py contains
+# executable model architecture code with torchvision dependencies.
+# See design doc 006 §custom nodes, issue #100.
+# pinned 2026-11-29: revision dfda7c00 (2025-09-14) is the last commit to
+# 1038lab/BiRefNet before the snapshot. The Hugging Face repo states no licence;
+# check BiRefNet's upstream terms before redistributing the image.
+# The snapshot's version of this command was not valid Python once the line
+# continuations were joined, so it always took the WARN path; it is written as a
+# single statement list here so the pinned files are actually cached.
+RUN mkdir -p /app/models/RMBG/BiRefNet && \
+    python3 -c "from huggingface_hub import hf_hub_download; \
+repo = '1038lab/BiRefNet'; \
+rev = 'dfda7c00726d3c65805fdfd07e054aa9feb5768e'; \
+dest = '/app/models/RMBG/BiRefNet'; \
+files = ['birefnet.py', 'BiRefNet_config.py', 'BiRefNet-general.safetensors', 'config.json']; \
+[print('  cached', hf_hub_download(repo, f, revision=rev, local_dir=dest)) for f in files]\
+" || echo "WARN: BiRefNet pre-cache failed (non-fatal, will download at runtime)"
+
+# Symlink model dirs to shared storage
+RUN for dir in checkpoints loras vae controlnet clip upscale_models embeddings text_encoders diffusion_models model_patches; do \
+        rm -rf "/app/models/$dir" && \
+        ln -s "/models/$dir" "/app/models/$dir"; \
+    done
+
+# Replace input/output/user dirs with symlinks to shared/workspace storage.
+# Preserve default input files (e.g. example.png) so entrypoint can seed them.
+RUN mkdir -p /defaults && \
+    mv /app/input /defaults/input && \
+    rm -rf /app/output /app/user && \
+    ln -s /models/input /app/input && \
+    ln -s /workspace/output /app/output && \
+    ln -s /workspace/user /app/user
+
+# Create workspace dir
+RUN mkdir -p /workspace
+
+# Copy entrypoint
+COPY entrypoint.sh /entrypoint.sh
+RUN chmod +x /entrypoint.sh
+
+EXPOSE 8188
+
+ENTRYPOINT ["/entrypoint.sh"]

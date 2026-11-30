@@ -1,0 +1,50 @@
+# One ArgoCD Application for the layout this repository ships: every
+# component in gitops/overlays/example. Replace your-org and the target
+# revision, then apply it to the ArgoCD namespace (kubectl apply -n argocd -f).
+#
+# The name must match argocd-app in gitops/overlays/example/values.yaml
+# ("comfyui"): the workflow-deploy template refreshes that Application after
+# committing a workflow, and the ArgoCD ClusterRole only allows that one name.
+#
+# Before you sync, take the shared models PVC out of what ArgoCD manages.
+# Under ArgoCD it drifts: the storage provisioner sets spec.volumeName after
+# the claim binds, ArgoCD reports the PVC out of sync, and a sync tries to
+# clear a field Kubernetes will not change. Delete it from the overlay you
+# sync by adding this to gitops/overlays/example/kustomization.yaml:
+#
+#   patches:
+#     - patch: |-
+#         $patch: delete
+#         apiVersion: v1
+#         kind: PersistentVolumeClaim
+#         metadata:
+#           name: comfyui-models
+#
+# The platform service creates the PVC at startup if it is missing
+# (EnsureSharedModelsPVC), using the storage-class value, which is how we ran
+# it. Leave gitops/shared alone: the minimal overlay has no platform service
+# and needs the PVC from there. as-ran.yaml says what else we tried.
+#
+# as-ran.yaml shows the Applications we actually used.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: comfyui
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/your-org/tcluster-art.git
+    targetRevision: main
+    path: gitops/overlays/example
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: comfyui
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true

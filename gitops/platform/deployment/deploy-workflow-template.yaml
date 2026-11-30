@@ -1,0 +1,188 @@
+# WorkflowTemplate for deploying ComfyUI workflows to the dispatcher via GitOps.
+# Clones the repo, adds the workflow JSON (and optional metadata), regenerates
+# the workflows ConfigMap, commits, pushes, and triggers an ArgoCD refresh.
+#
+# Opt-in. The platform service only offers the MCP `deploy_workflow` tool when
+# ENABLE_DEPLOY_WORKFLOW=true. The default is the manual GitOps path in
+# docs/guides/dispatcher.md. This pod holds a token that can push to your repo:
+# use a fine-grained token limited to that one repository (contents: write).
+apiVersion: argoproj.io/v1alpha1
+kind: WorkflowTemplate
+metadata:
+  name: deploy-workflow
+  labels:
+    app.kubernetes.io/name: comfyui
+    comfyui.jamandtea.net/type: deployment
+spec:
+  serviceAccountName: workflow-deployer
+  entrypoint: main
+  arguments:
+    parameters:
+    - name: workflow-name
+      description: "Name for the workflow (e.g., portrait-v2). Used as the filename and API path."
+    - name: workflow-json
+      description: "The ComfyUI workflow JSON content (API format)."
+    - name: metadata-json
+      description: "Optional OpenAI adapter metadata JSON content. Leave empty to skip."
+      default: ""
+    # Deployment-specific settings. Set these defaults in your overlay.
+    - name: repo-url
+      description: "HTTPS URL of the git repo that holds dispatcher/workflows/ and the gitops tree."
+      value: "https://github.com/your-org/tcluster-art.git"
+    - name: git-branch
+      description: "Branch to commit to; the one your GitOps tool syncs."
+      value: "main"
+    - name: git-user-name
+      value: "ci-bot"
+    - name: git-user-email
+      value: "ci@example.com"
+    - name: argocd-app
+      description: "ArgoCD Application to refresh after the push. Leave empty if you don't use ArgoCD."
+      value: "comfyui-production"
+
+  templates:
+  - name: main
+    steps:
+    - - name: git-deploy
+        template: git-add-workflow
+        arguments:
+          parameters:
+          - name: workflow-name
+            value: "{{workflow.parameters.workflow-name}}"
+          - name: workflow-json
+            value: "{{workflow.parameters.workflow-json}}"
+          - name: metadata-json
+            value: "{{workflow.parameters.metadata-json}}"
+    - - name: argocd-sync
+        template: trigger-argocd-sync
+
+  - name: git-add-workflow
+    inputs:
+      parameters:
+      - name: workflow-name
+      - name: workflow-json
+      - name: metadata-json
+    container:
+      # pinned 2026-11-29: digest for the existing tag (last pushed 2024-05-12, before the snapshot).
+      image: alpine/git:2.43.0@sha256:76fdb7210689fc26c6ff101c4adacf9d12d3d25a919a7d8ff42ebaef5bedba65
+      command: ["/bin/sh", "-c"]
+      # Every parameter reaches the script through `env:` below and is only
+      # ever read as a quoted shell variable. Never put Argo template references
+      # (double braces) in this script text: Argo substitutes them before the shell parses
+      # the script, so a value containing a quote, `$(...)` or a heredoc
+      # terminator would run as shell, in a pod that holds a git token.
+      args:
+      - |
+        set -eu
+
+        # Same rule as the platform service: lowercase letters, digits and
+        # hyphens, starting with a letter or digit, at most 63 characters.
+        if ! printf '%s' "$WORKFLOW_NAME" | grep -Eq '^[a-z0-9][a-z0-9-]{0,62}$'; then
+            echo "Invalid workflow name: must match ^[a-z0-9][a-z0-9-]{0,62}\$" >&2
+            exit 1
+        fi
+
+        echo "=== Deploy Workflow ==="
+        echo "Workflow: $WORKFLOW_NAME"
+
+        git config --global user.email "$GIT_USER_EMAIL"
+        git config --global user.name "$GIT_USER_NAME"
+        # Supply the token only when git asks for it; nothing is written
+        # to disk. The single quotes are deliberate: git expands the
+        # variables when it runs the helper.
+        # shellcheck disable=SC2016
+        git config --global credential.helper \
+            '!f() { echo "username=$GITHUB_USER"; echo "password=$GITHUB_TOKEN"; }; f'
+
+        echo "Cloning repository..."
+        git clone --depth 1 --branch "$GIT_BRANCH" -- "$REPO_URL" /tmp/repo
+        cd /tmp/repo
+
+        printf '%s\n' "$WORKFLOW_JSON" > "dispatcher/workflows/$WORKFLOW_NAME.json"
+        if [ -n "$METADATA_JSON" ]; then
+            printf '%s\n' "$METADATA_JSON" > "dispatcher/workflows/$WORKFLOW_NAME.meta.json"
+        fi
+
+        # Regenerate the ConfigMap with the same script people run locally
+        # (`just sync-workflows`). It also validates the JSON.
+        apk add --no-cache python3 > /dev/null
+        python3 scripts/sync-workflows.py configmap
+
+        git add dispatcher/workflows/ gitops/production/workflows-configmap.yaml
+        if git diff --cached --quiet; then
+            echo "No changes detected (workflow may already be deployed)"
+            exit 0
+        fi
+
+        git commit -m "feat: deploy workflow $WORKFLOW_NAME" \
+            -m "Deployed via deploy-workflow Argo Workflow $ARGO_WORKFLOW_NAME."
+
+        echo "Pushing..."
+        git push origin "HEAD:$GIT_BRANCH"
+
+        echo "=== Workflow '$WORKFLOW_NAME' pushed to $GIT_BRANCH ==="
+      env:
+      - name: GITHUB_TOKEN
+        valueFrom:
+          secretKeyRef:
+            name: github-credentials
+            key: GITHUB_TOKEN
+      - name: GITHUB_USER
+        valueFrom:
+          secretKeyRef:
+            name: github-credentials
+            key: GITHUB_USER
+      - name: WORKFLOW_NAME
+        value: "{{inputs.parameters.workflow-name}}"
+      - name: WORKFLOW_JSON
+        value: "{{inputs.parameters.workflow-json}}"
+      - name: METADATA_JSON
+        value: "{{inputs.parameters.metadata-json}}"
+      - name: REPO_URL
+        value: "{{workflow.parameters.repo-url}}"
+      - name: GIT_BRANCH
+        value: "{{workflow.parameters.git-branch}}"
+      - name: GIT_USER_NAME
+        value: "{{workflow.parameters.git-user-name}}"
+      - name: GIT_USER_EMAIL
+        value: "{{workflow.parameters.git-user-email}}"
+      - name: ARGO_WORKFLOW_NAME
+        value: "{{workflow.name}}"
+      resources:
+        requests:
+          cpu: 100m
+          memory: 128Mi
+        limits:
+          cpu: 500m
+          memory: 256Mi
+
+  - name: trigger-argocd-sync
+    container:
+      # pinned 2026-11-29: was bitnami/kubectl:1.34, which no longer exists on Docker Hub (Bitnami
+      # withdrew its versioned free tags; bitnamilegacy has no 1.34). alpine/k8s 1.34.9 is the
+      # kubectl 1.34 patch current at the 2026-06-18 snapshot and, unlike registry.k8s.io/kubectl,
+      # has the /bin/sh this step needs.
+      image: alpine/k8s:1.34.9@sha256:72c921a10c53ab749674e828ad12b776d006481c852bba7dd89e149ceed666f3
+      command: ["/bin/sh", "-c"]
+      args:
+      - |
+        set -eu
+        if [ -z "$APP" ]; then
+            echo "No ArgoCD app configured; skipping refresh."
+            exit 0
+        fi
+        echo "Triggering ArgoCD sync for $APP..."
+        kubectl annotate application "$APP" -n argocd \
+            argocd.argoproj.io/refresh=hard --overwrite || \
+            echo "Could not trigger sync (app may not exist yet)"
+        echo "Sync triggered."
+      resources:
+        requests:
+          cpu: 10m
+          memory: 32Mi
+        limits:
+          cpu: 100m
+          memory: 64Mi
+      env:
+      - name: APP
+        value: "{{workflow.parameters.argocd-app}}"

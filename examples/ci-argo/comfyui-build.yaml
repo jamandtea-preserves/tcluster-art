@@ -1,0 +1,375 @@
+# WorkflowTemplate: comfyui-build (optional example, not part of the gitops tree)
+#
+# How the reference deployment built its images in-cluster: Argo Workflows
+# drives a shared BuildKit daemon, pushes to Amazon ECR using credentials
+# from EKS IRSA, then bumps the image tags in the example overlay
+# (gitops/overlays/example) and pushes that commit for ArgoCD to sync.
+# Builds all 5 images or a subset. Any other CI (e.g. GitHub Actions pushing
+# to GHCR) works as well; the overlay only needs the new tags.
+#
+# Uses a shared PVC (volumeClaimTemplate) to pass source between steps,
+# avoiding Argo's S3 artifact storage. The ECR token is forwarded to BuildKit
+# via DOCKER_CONFIG. For a registry other than ECR, replace the ecr-login step.
+#
+# Usage:
+#   argo submit -n argo-workflows --from workflowtemplate/comfyui-build
+#   argo submit -n argo-workflows --from workflowtemplate/comfyui-build -p images=dispatcher
+#   argo submit -n argo-workflows --from workflowtemplate/comfyui-build -p git-ref=feat/my-branch -p images=platform-service
+#
+# Prerequisites:
+#   - an IAM role with ECR push permissions, set on the comfyui-ci
+#     ServiceAccount (comfyui-ci-rbac.yaml)
+#   - a BuildKit daemon reachable at buildkitd.buildkitd:1234
+#   - a github-credentials secret (GITHUB_USER, GITHUB_TOKEN) in the
+#     argo-workflows namespace
+#   - the parameters below set for your registry and repo
+#
+# Anyone who can submit this template can build and push images with the
+# registry role and push commits with the GitHub token. Allow submission
+# only to trusted CI operators. Workflow parameters reach the scripts only
+# as environment variables, are checked against a pattern before use, and
+# the GitHub token is passed through a git credential helper, so it is not
+# written into a remote URL or onto the shared volume.
+#
+apiVersion: argoproj.io/v1alpha1
+kind: WorkflowTemplate
+metadata:
+  name: comfyui-build
+  labels:
+    app.kubernetes.io/name: comfyui
+    app.kubernetes.io/component: ci
+spec:
+  serviceAccountName: comfyui-ci
+  entrypoint: build-images
+  arguments:
+    parameters:
+    - name: git-ref
+      value: main
+    - name: images
+      value: all  # "all", "comfyui", "platform-service", "dispatcher", "trainer", "downloader"
+    # Image registry, without a trailing slash; must match newName in the overlay.
+    - name: registry
+      value: "<ACCOUNT_ID>.dkr.ecr.us-east-1.amazonaws.com"
+    - name: aws-region
+      value: us-east-1
+    # Repo path on github.com (owner/name).
+    - name: repo
+      value: your-org/tcluster-art
+    - name: overlay-dir
+      value: gitops/overlays/example
+    - name: git-user-name
+      value: ci-bot
+    - name: git-user-email
+      value: ci@example.com
+
+  # Shared volume for passing source and docker config between steps
+  volumeClaimTemplates:
+  - metadata:
+      name: workspace
+    spec:
+      accessModes: [ReadWriteOnce]
+      storageClassName: gp3  # any ReadWriteOnce class
+      resources:
+        requests:
+          storage: 5Gi
+
+  templates:
+
+  # --------------------------------------------------------------------------
+  # Entrypoint: clone, authenticate ECR, build, then update gitops manifests
+  # --------------------------------------------------------------------------
+  - name: build-images
+    steps:
+    - - name: clone
+        template: git-clone
+      - name: ecr-login
+        template: ecr-login
+    - - name: build-comfyui
+        template: buildkit-build
+        when: "'{{workflow.parameters.images}}' == 'all' || '{{workflow.parameters.images}}' == 'comfyui'"
+        arguments:
+          parameters:
+          - name: context-subdir
+            value: containers/comfyui
+          - name: dockerfile-dir
+            value: containers/comfyui
+          - name: image-name
+            value: comfyui-platform
+      - name: build-platform-service
+        template: buildkit-build
+        when: "'{{workflow.parameters.images}}' == 'all' || '{{workflow.parameters.images}}' == 'platform-service'"
+        arguments:
+          parameters:
+          - name: context-subdir
+            value: platform-service
+          - name: dockerfile-dir
+            value: platform-service
+          - name: image-name
+            value: comfyui-platform-service
+      - name: build-dispatcher
+        template: buildkit-build
+        when: "'{{workflow.parameters.images}}' == 'all' || '{{workflow.parameters.images}}' == 'dispatcher'"
+        arguments:
+          parameters:
+          - name: context-subdir
+            value: dispatcher
+          - name: dockerfile-dir
+            value: dispatcher
+          - name: image-name
+            value: comfyui-dispatcher
+      - name: build-trainer
+        template: buildkit-build
+        when: "'{{workflow.parameters.images}}' == 'all' || '{{workflow.parameters.images}}' == 'trainer'"
+        arguments:
+          parameters:
+          - name: context-subdir
+            value: containers/trainer
+          - name: dockerfile-dir
+            value: containers/trainer
+          - name: image-name
+            value: comfyui-lora-trainer
+      - name: build-downloader
+        template: buildkit-build
+        when: "'{{workflow.parameters.images}}' == 'all' || '{{workflow.parameters.images}}' == 'downloader'"
+        arguments:
+          parameters:
+          - name: context-subdir
+            value: containers/downloader
+          - name: dockerfile-dir
+            value: containers/downloader
+          - name: image-name
+            value: comfyui-model-downloader
+    - - name: update-manifests
+        template: git-update
+
+  # --------------------------------------------------------------------------
+  # Step: clone the repo into the shared volume
+  # --------------------------------------------------------------------------
+  - name: git-clone
+    container:
+      # pinned 2026-11-29: digest for the existing tag (last pushed 2025-05-25).
+      image: alpine/git:2.47.2@sha256:062a01ad7a0eb17cff382bc5e26086b4d710e56dfdfdf001109a49b6d9bd378c
+      command: [sh, -c]
+      args:
+      - |
+        set -eu
+        # Check every parameter before use; this step fails the workflow
+        # before anything is built.
+        echo "$GIT_REF" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$' || { echo "invalid git-ref"; exit 1; }
+        echo "$REPO" | grep -Eq '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$' || { echo "invalid repo"; exit 1; }
+        echo "$IMAGES" | grep -Eq '^(all|comfyui|platform-service|dispatcher|trainer|downloader)$' || { echo "invalid images"; exit 1; }
+        echo "$REGISTRY" | grep -Eq '^[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._-]+)*$' || { echo "invalid registry"; exit 1; }
+        echo "$OVERLAY" | grep -Eq '^gitops/overlays/[a-z0-9-]+$' || { echo "invalid overlay-dir"; exit 1; }
+
+        # Credentials come from the environment through a helper, never a
+        # URL. The single quotes are deliberate: git expands the variables
+        # when it runs the helper.
+        # shellcheck disable=SC2016
+        git config --global credential.helper \
+            '!f() { echo "username=$GITHUB_USER"; echo "password=$GITHUB_TOKEN"; }; f'
+        git clone --depth 1 --branch "$GIT_REF" "https://github.com/${REPO}.git" /workspace/src
+        cd /workspace/src
+        echo "Cloned $(git rev-parse --short HEAD) from $GIT_REF"
+      env:
+      - name: GIT_REF
+        value: "{{workflow.parameters.git-ref}}"
+      - name: REPO
+        value: "{{workflow.parameters.repo}}"
+      - name: IMAGES
+        value: "{{workflow.parameters.images}}"
+      - name: REGISTRY
+        value: "{{workflow.parameters.registry}}"
+      - name: OVERLAY
+        value: "{{workflow.parameters.overlay-dir}}"
+      - name: GITHUB_TOKEN
+        valueFrom:
+          secretKeyRef:
+            name: github-credentials
+            key: GITHUB_TOKEN
+      - name: GITHUB_USER
+        valueFrom:
+          secretKeyRef:
+            name: github-credentials
+            key: GITHUB_USER
+      volumeMounts:
+      - name: workspace
+        mountPath: /workspace
+      resources:
+        requests:
+          cpu: 100m
+          memory: 256Mi
+
+  # --------------------------------------------------------------------------
+  # Step: generate ECR auth token and write docker config.json
+  # --------------------------------------------------------------------------
+  - name: ecr-login
+    container:
+      # pinned 2026-11-29: digest for the existing tag (last pushed 2025-06-06).
+      image: amazon/aws-cli:2.27.31@sha256:389c5a5dbea530e5d914f174d96b8ad0bec0f5d9ad6999e3434cefeb77b44be0
+      command: [sh, -c]
+      args:
+      - |
+        set -euo pipefail
+        echo "$ECR_REGISTRY" | grep -Eq '^[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._-]+)*$' || { echo "invalid registry"; exit 1; }
+        echo "$AWS_REGION" | grep -Eq '^[a-z0-9-]+$' || { echo "invalid aws-region"; exit 1; }
+        TOKEN=$(aws ecr get-login-password --region "$AWS_REGION")
+        AUTH=$(printf 'AWS:%s' "${TOKEN}" | base64 -w 0)
+        mkdir -p /workspace/docker-config
+        cat > /workspace/docker-config/config.json <<ENDCFG
+        {"auths":{"${ECR_REGISTRY}":{"auth":"${AUTH}"}}}
+        ENDCFG
+        echo "ECR auth token generated for ${ECR_REGISTRY}"
+      env:
+      - name: ECR_REGISTRY
+        value: "{{workflow.parameters.registry}}"
+      - name: AWS_REGION
+        value: "{{workflow.parameters.aws-region}}"
+      volumeMounts:
+      - name: workspace
+        mountPath: /workspace
+      resources:
+        requests:
+          cpu: 100m
+          memory: 256Mi
+
+  # --------------------------------------------------------------------------
+  # Step: build and push via BuildKit (reads source from shared volume)
+  # --------------------------------------------------------------------------
+  - name: buildkit-build
+    inputs:
+      parameters:
+      - name: context-subdir
+      - name: dockerfile-dir
+      - name: image-name
+    container:
+      # pinned 2026-11-29: digest for the existing tag (last pushed 2025-04-29).
+      image: moby/buildkit:v0.21.1@sha256:87afb62ed6a762bb65b85d53819f3b341fb74a36d1fc0a1153a64f367637bfda
+      command: [sh, -c]
+      args:
+      - |
+        set -euo pipefail
+        TAG="sha-$(cd /workspace/src && git rev-parse --short HEAD)"
+
+        echo "Building ${IMAGE}:${TAG}"
+        echo "  context:    /workspace/src/${CONTEXT_SUBDIR}"
+        echo "  dockerfile: /workspace/src/${DOCKERFILE_DIR}/Containerfile"
+
+        buildctl \
+          --addr tcp://buildkitd.buildkitd:1234 \
+          build \
+          --frontend=dockerfile.v0 \
+          --local "context=/workspace/src/${CONTEXT_SUBDIR}" \
+          --local "dockerfile=/workspace/src/${DOCKERFILE_DIR}" \
+          --opt filename=Containerfile \
+          --output "type=image,name=${ECR_REGISTRY}/${IMAGE}:${TAG},push=true" \
+          2>&1
+
+        echo ""
+        echo "Pushed ${ECR_REGISTRY}/${IMAGE}:${TAG}"
+      env:
+      - name: DOCKER_CONFIG
+        value: /workspace/docker-config
+      - name: ECR_REGISTRY
+        value: "{{workflow.parameters.registry}}"
+      - name: IMAGE
+        value: "{{inputs.parameters.image-name}}"
+      - name: CONTEXT_SUBDIR
+        value: "{{inputs.parameters.context-subdir}}"
+      - name: DOCKERFILE_DIR
+        value: "{{inputs.parameters.dockerfile-dir}}"
+      volumeMounts:
+      - name: workspace
+        mountPath: /workspace
+        readOnly: true
+      resources:
+        requests:
+          cpu: 500m
+          memory: 1Gi
+        limits:
+          cpu: "2"
+          memory: 4Gi
+
+  # --------------------------------------------------------------------------
+  # Step: update gitops manifests with new image tags and push to repo
+  # --------------------------------------------------------------------------
+  - name: git-update
+    container:
+      # pinned 2026-11-29: digest for the existing tag (last pushed 2025-05-25).
+      image: alpine/git:2.47.2@sha256:062a01ad7a0eb17cff382bc5e26086b4d710e56dfdfdf001109a49b6d9bd378c
+      command: [sh, -c]
+      args:
+      - |
+        set -euo pipefail
+        cd /workspace/src
+        TAG="sha-$(git rev-parse --short HEAD)"
+
+        git config user.email "$GIT_USER_EMAIL"
+        git config user.name "$GIT_USER_NAME"
+        # Credentials come from the environment through a helper, never a
+        # URL. The single quotes are deliberate: git expands the variables
+        # when it runs the helper.
+        # shellcheck disable=SC2016
+        git config --global credential.helper \
+            '!f() { echo "username=$GITHUB_USER"; echo "password=$GITHUB_TOKEN"; }; f'
+
+        # Unshallow so we can push (clone was --depth 1)
+        git fetch --unshallow || true
+
+        CHANGED=false
+
+        # Set newTag on the overlay images: entry whose newName is
+        # ${REGISTRY}/$1 (newTag must be the line after newName).
+        bump() {
+          sed -i "\\|newName: ${REGISTRY}/$1\$|{n;s|newTag: .*|newTag: ${TAG}|}" "${OVERLAY}/kustomization.yaml"
+          CHANGED=true
+        }
+
+        if [ "$IMAGES" = "all" ] || [ "$IMAGES" = "comfyui" ]; then
+          # The ComfyUI image is passed as an env var, so it lives in values.yaml.
+          sed -i "s|^\\(  comfyui-image: \\).*|\\1${REGISTRY}/comfyui-platform:${TAG}|" "${OVERLAY}/values.yaml"
+          CHANGED=true
+        fi
+        if [ "$IMAGES" = "all" ] || [ "$IMAGES" = "platform-service" ]; then bump comfyui-platform-service; fi
+        if [ "$IMAGES" = "all" ] || [ "$IMAGES" = "dispatcher" ]; then bump comfyui-dispatcher; fi
+        if [ "$IMAGES" = "all" ] || [ "$IMAGES" = "trainer" ]; then bump comfyui-lora-trainer; fi
+        if [ "$IMAGES" = "all" ] || [ "$IMAGES" = "downloader" ]; then bump comfyui-model-downloader; fi
+
+        if [ "$CHANGED" = "true" ]; then
+          git add "${OVERLAY}"
+          git diff --cached --quiet && echo "No manifest changes needed" && exit 0
+          git commit -m "ci: update image tags to ${TAG}"
+          git push origin "HEAD:${GIT_REF}"
+          echo "Pushed manifest update with tag ${TAG}"
+        else
+          echo "No images built, skipping manifest update"
+        fi
+      env:
+      - name: GIT_REF
+        value: "{{workflow.parameters.git-ref}}"
+      - name: IMAGES
+        value: "{{workflow.parameters.images}}"
+      - name: REGISTRY
+        value: "{{workflow.parameters.registry}}"
+      - name: OVERLAY
+        value: "{{workflow.parameters.overlay-dir}}"
+      - name: GIT_USER_NAME
+        value: "{{workflow.parameters.git-user-name}}"
+      - name: GIT_USER_EMAIL
+        value: "{{workflow.parameters.git-user-email}}"
+      - name: GITHUB_TOKEN
+        valueFrom:
+          secretKeyRef:
+            name: github-credentials
+            key: GITHUB_TOKEN
+      - name: GITHUB_USER
+        valueFrom:
+          secretKeyRef:
+            name: github-credentials
+            key: GITHUB_USER
+      volumeMounts:
+      - name: workspace
+        mountPath: /workspace
+      resources:
+        requests:
+          cpu: 100m
+          memory: 256Mi

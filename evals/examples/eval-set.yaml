@@ -1,0 +1,93 @@
+# A small, neutral eval set for trying the harness.
+#
+# Each entry is one generation request. Providers read the normalized
+# fields (prompt, negative_prompt, width, height, seed, input_images).
+# Paths are relative to this file. Bump `version` (or edit the entries)
+# when you change the set: cell IDs include each entry's content, so an
+# edited entry is regenerated and untouched entries stay cached.
+id: example-prompts
+version: 1
+description: Ten everyday subjects plus two sketch-to-image edits.
+
+entries:
+  - id: red-bicycle
+    prompt: a red bicycle leaning on a brick wall, late afternoon light
+    negative_prompt: blurry, low quality, text, watermark
+    width: 1024
+    height: 1024
+    seed: 101
+    labels: {category: still-life}
+
+  - id: lemons-bowl
+    prompt: a bowl of lemons on a blue tablecloth, overhead view
+    negative_prompt: blurry, low quality
+    width: 1024
+    height: 1024
+    seed: 102
+    labels: {category: still-life}
+
+  - id: lighthouse
+    prompt: a lighthouse on a rocky point at dusk, waves breaking below
+    negative_prompt: blurry, low quality
+    width: 1344
+    height: 768
+    seed: 103
+    labels: {category: landscape}
+
+  - id: mountain-lake
+    prompt: a calm mountain lake at sunrise with pine trees on the shore
+    negative_prompt: blurry, low quality
+    width: 1344
+    height: 768
+    seed: 104
+    labels: {category: landscape}
+
+  - id: city-rain
+    prompt: a narrow city street in the rain at night, reflections on wet cobblestones
+    negative_prompt: blurry, low quality
+    width: 768
+    height: 1344
+    seed: 105
+    labels: {category: urban}
+
+  - id: reading-cat
+    prompt: a gray cat asleep on an open book next to a window
+    negative_prompt: blurry, low quality, extra limbs
+    width: 1024
+    height: 1024
+    seed: 106
+    labels: {category: animals}
+
+  - id: owl-portrait
+    prompt: a close-up portrait of a barn owl, soft studio lighting
+    negative_prompt: blurry, low quality
+    width: 1024
+    height: 1024
+    seed: 107
+    labels: {category: animals}
+
+  - id: robot-garden
+    prompt: a small friendly robot watering plants in a greenhouse, digital illustration
+    negative_prompt: blurry, low quality, text
+    width: 1024
+    height: 1024
+    seed: 108
+    labels: {category: illustration}
+
+  - id: house-from-sketch
+    prompt: a cozy two-story cottage with a red door, watercolor, based on the sketch
+    negative_prompt: blurry, low quality
+    width: 1024
+    height: 1024
+    seed: 109
+    input_images: [images/house-sketch.png]
+    labels: {category: sketch-to-image}
+
+  - id: cup-from-sketch
+    prompt: a steaming ceramic cup on a saucer, warm morning light, photo, based on the sketch
+    negative_prompt: blurry, low quality
+    width: 1024
+    height: 1024
+    seed: 110
+    input_images: [images/cup-sketch.png]
+    labels: {category: sketch-to-image}

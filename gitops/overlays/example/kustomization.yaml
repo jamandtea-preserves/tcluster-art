@@ -1,0 +1,208 @@
+# Example overlay: the single place for environment values.
+#
+# This is the full setup we ran on tcluster, kept as a record, with our values
+# replaced by placeholders. It includes a public dispatcher route and assumes
+# Argo Workflows, KAI Scheduler, External Secrets, the Prometheus Operator,
+# Gateway API with Envoy Gateway, and the Tailscale operator. For a first look,
+# start with ../minimal instead.
+#
+#   1. Edit values.yaml (every environment value) and the images: block below.
+#   2. kubectl apply -k gitops/overlays/example
+#      (or point one ArgoCD Application at this directory).
+#
+# See docs/deploying.md for what each value means and the substitutes to use
+# on a cluster other than tcluster.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - ../../shared
+  - ../../platform
+  - ../../production
+  - values.yaml
+
+configurations:
+  - kustomizeconfig.yaml
+
+# Labels from the reference cluster's label schema (just names; change or drop).
+labels:
+  - pairs:
+      tcluster.jamandtea.net/cluster: example
+      tcluster.jamandtea.net/environment: example
+    includeSelectors: false
+
+# Container images. newName is your registry; newTag the tag you built.
+# (The ComfyUI image used by pool pods and dev instances is comfyui-image
+# in values.yaml, because it is passed as an env var, not an image field.)
+images:
+  - name: ghcr.io/your-org/comfyui-dispatcher
+    newName: ghcr.io/your-org/comfyui-dispatcher
+    newTag: latest
+  - name: ghcr.io/your-org/comfyui-platform-service
+    newName: ghcr.io/your-org/comfyui-platform-service
+    newTag: latest
+  - name: ghcr.io/your-org/comfyui-lora-trainer
+    newName: ghcr.io/your-org/comfyui-lora-trainer
+    newTag: latest
+  - name: ghcr.io/your-org/comfyui-model-downloader
+    newName: ghcr.io/your-org/comfyui-model-downloader
+    newTag: latest
+
+# Copies each values.yaml entry into the manifests that use it.
+replacements:
+  - source: {kind: ConfigMap, name: values, fieldPath: data.comfyui-image}
+    targets:
+      - select: {kind: Deployment, name: comfyui-dispatcher}
+        fieldPaths: ["spec.template.spec.containers.[name=dispatcher].env.[name=COMFYUI_IMAGE].value"]
+      - select: {kind: Deployment, name: comfyui-platform}
+        fieldPaths: ["spec.template.spec.containers.[name=platform].env.[name=COMFYUI_IMAGE].value"]
+  - source: {kind: ConfigMap, name: values, fieldPath: data.storage-class}
+    targets:
+      - select: {kind: PersistentVolumeClaim, name: comfyui-models}
+        fieldPaths: ["spec.storageClassName"]
+      - select: {kind: Deployment, name: comfyui-platform}
+        fieldPaths: ["spec.template.spec.containers.[name=platform].env.[name=STORAGE_CLASS].value"]
+  - source: {kind: ConfigMap, name: values, fieldPath: data.datasets-bucket}
+    targets:
+      - select: {kind: Deployment, name: comfyui-platform}
+        fieldPaths: ["spec.template.spec.containers.[name=platform].env.[name=S3_BUCKET].value"]
+      - select: {kind: WorkflowTemplate, name: lora-training}
+        fieldPaths: ["spec.arguments.parameters.[name=datasets-bucket].value"]
+      - select: {kind: WorkflowTemplate, name: lora-training-2gpu}
+        fieldPaths: ["spec.arguments.parameters.[name=datasets-bucket].value"]
+      - select: {kind: WorkflowTemplate, name: lora-training-4gpu}
+        fieldPaths: ["spec.arguments.parameters.[name=datasets-bucket].value"]
+      - select: {kind: WorkflowTemplate, name: lora-training-8gpu}
+        fieldPaths: ["spec.arguments.parameters.[name=datasets-bucket].value"]
+      - select: {kind: WorkflowTemplate, name: dataset-caption}
+        fieldPaths: ["spec.arguments.parameters.[name=datasets-bucket].value"]
+  - source: {kind: ConfigMap, name: values, fieldPath: data.images-bucket}
+    targets:
+      - select: {kind: Deployment, name: comfyui-dispatcher}
+        fieldPaths: ["spec.template.spec.containers.[name=dispatcher].env.[name=IMAGES_BUCKET].value"]
+  - source: {kind: ConfigMap, name: values, fieldPath: data.aws-region}
+    targets:
+      - select: {kind: Deployment, name: comfyui-dispatcher}
+        fieldPaths: ["spec.template.spec.containers.[name=dispatcher].env.[name=AWS_REGION].value"]
+      - select: {kind: Deployment, name: comfyui-platform}
+        fieldPaths: ["spec.template.spec.containers.[name=platform].env.[name=AWS_REGION].value"]
+  - source: {kind: ConfigMap, name: values, fieldPath: data.dispatcher-role-arn}
+    targets:
+      - select: {kind: ServiceAccount, name: comfyui-dispatcher}
+        fieldPaths: ["metadata.annotations.[eks.amazonaws.com/role-arn]"]
+  - source: {kind: ConfigMap, name: values, fieldPath: data.platform-role-arn}
+    targets:
+      - select: {kind: ServiceAccount, name: comfyui-platform}
+        fieldPaths: ["metadata.annotations.[eks.amazonaws.com/role-arn]"]
+  - source: {kind: ConfigMap, name: values, fieldPath: data.training-role-arn}
+    targets:
+      - select: {kind: ServiceAccount, name: lora-training}
+        fieldPaths: ["metadata.annotations.[eks.amazonaws.com/role-arn]"]
+  - source: {kind: ConfigMap, name: values, fieldPath: data.redis-endpoint}
+    targets:
+      - select: {kind: Deployment, name: comfyui-dispatcher}
+        fieldPaths: ["spec.template.spec.containers.[name=dispatcher].env.[name=REDIS_ENDPOINT].value"]
+  - source: {kind: ConfigMap, name: values, fieldPath: data.redis-port}
+    targets:
+      - select: {kind: Deployment, name: comfyui-dispatcher}
+        fieldPaths: ["spec.template.spec.containers.[name=dispatcher].env.[name=REDIS_PORT].value"]
+  - source: {kind: ConfigMap, name: values, fieldPath: data.mlflow-tracking-uri}
+    targets:
+      - select: {kind: Deployment, name: comfyui-platform}
+        fieldPaths: ["spec.template.spec.containers.[name=platform].env.[name=MLFLOW_TRACKING_URI].value"]
+      - select: {kind: WorkflowTemplate, name: lora-training}
+        fieldPaths:
+          - "spec.templates.[name=train-lora].container.env.[name=MLFLOW_TRACKING_URI].value"
+          - "spec.templates.[name=register-lora].container.env.[name=MLFLOW_TRACKING_URI].value"
+      - select: {kind: WorkflowTemplate, name: lora-training-2gpu}
+        fieldPaths:
+          - "spec.templates.[name=train-lora].container.env.[name=MLFLOW_TRACKING_URI].value"
+          - "spec.templates.[name=register-lora].container.env.[name=MLFLOW_TRACKING_URI].value"
+      - select: {kind: WorkflowTemplate, name: lora-training-4gpu}
+        fieldPaths:
+          - "spec.templates.[name=train-lora].container.env.[name=MLFLOW_TRACKING_URI].value"
+          - "spec.templates.[name=register-lora].container.env.[name=MLFLOW_TRACKING_URI].value"
+      - select: {kind: WorkflowTemplate, name: lora-training-8gpu}
+        fieldPaths:
+          - "spec.templates.[name=train-lora].container.env.[name=MLFLOW_TRACKING_URI].value"
+          - "spec.templates.[name=register-lora].container.env.[name=MLFLOW_TRACKING_URI].value"
+  - source: {kind: ConfigMap, name: values, fieldPath: data.mlflow-ui-url}
+    targets:
+      - select: {kind: Deployment, name: comfyui-platform}
+        fieldPaths: ["spec.template.spec.containers.[name=platform].env.[name=MLFLOW_UI_URL].value"]
+      - select: {kind: WorkflowTemplate, name: lora-training}
+        fieldPaths:
+          - "spec.templates.[name=train-lora].container.env.[name=MLFLOW_UI_URL].value"
+      - select: {kind: WorkflowTemplate, name: lora-training-2gpu}
+        fieldPaths:
+          - "spec.templates.[name=train-lora].container.env.[name=MLFLOW_UI_URL].value"
+      - select: {kind: WorkflowTemplate, name: lora-training-4gpu}
+        fieldPaths:
+          - "spec.templates.[name=train-lora].container.env.[name=MLFLOW_UI_URL].value"
+      - select: {kind: WorkflowTemplate, name: lora-training-8gpu}
+        fieldPaths:
+          - "spec.templates.[name=train-lora].container.env.[name=MLFLOW_UI_URL].value"
+  - source: {kind: ConfigMap, name: values, fieldPath: data.otel-traces-endpoint}
+    targets:
+      - select: {kind: Deployment, name: comfyui-dispatcher}
+        fieldPaths: ["spec.template.spec.containers.[name=dispatcher].env.[name=OTEL_EXPORTER_OTLP_TRACES_ENDPOINT].value"]
+  - source: {kind: ConfigMap, name: values, fieldPath: data.public-hostname}
+    targets:
+      - select: {kind: HTTPRoute, name: comfyui-api}
+        fieldPaths: ["spec.hostnames.0"]
+      - select: {kind: HTTPRoute, name: comfyui-api}
+        fieldPaths: ["metadata.annotations.[external-dns.alpha.kubernetes.io/hostname]"]
+  - source: {kind: ConfigMap, name: values, fieldPath: data.external-api-url}
+    targets:
+      - select: {kind: Deployment, name: comfyui-platform}
+        fieldPaths: ["spec.template.spec.containers.[name=platform].env.[name=EXTERNAL_API_URL].value"]
+  - source: {kind: ConfigMap, name: values, fieldPath: data.gateway-name}
+    targets:
+      - select: {kind: HTTPRoute, name: comfyui-api}
+        fieldPaths: ["spec.parentRefs.0.name"]
+  - source: {kind: ConfigMap, name: values, fieldPath: data.gateway-namespace}
+    targets:
+      - select: {kind: HTTPRoute, name: comfyui-api}
+        fieldPaths: ["spec.parentRefs.0.namespace"]
+  - source: {kind: ConfigMap, name: values, fieldPath: data.platform-private-hostname}
+    targets:
+      - select: {kind: Service, name: comfyui-platform}
+        fieldPaths: ["metadata.annotations.[tailscale.com/hostname]"]
+  - source: {kind: ConfigMap, name: values, fieldPath: data.secret-store}
+    targets:
+      - select: {kind: ExternalSecret}
+        fieldPaths: ["spec.secretStoreRef.name"]
+  - source: {kind: ConfigMap, name: values, fieldPath: data.pool-scheduler}
+    targets:
+      - select: {kind: Deployment, name: comfyui-dispatcher}
+        fieldPaths: ["spec.template.spec.containers.[name=dispatcher].env.[name=POOL_SCHEDULER].value"]
+  - source: {kind: ConfigMap, name: values, fieldPath: data.pool-tolerate-preemptible}
+    targets:
+      - select: {kind: Deployment, name: comfyui-dispatcher}
+        fieldPaths: ["spec.template.spec.containers.[name=dispatcher].env.[name=POOL_TOLERATE_PREEMPTIBLE].value"]
+  - source: {kind: ConfigMap, name: values, fieldPath: data.enable-deploy-workflow}
+    targets:
+      - select: {kind: Deployment, name: comfyui-platform}
+        fieldPaths: ["spec.template.spec.containers.[name=platform].env.[name=ENABLE_DEPLOY_WORKFLOW].value"]
+  - source: {kind: ConfigMap, name: values, fieldPath: data.repo-url}
+    targets:
+      - select: {kind: WorkflowTemplate, name: deploy-workflow}
+        fieldPaths: ["spec.arguments.parameters.[name=repo-url].value"]
+  - source: {kind: ConfigMap, name: values, fieldPath: data.git-branch}
+    targets:
+      - select: {kind: WorkflowTemplate, name: deploy-workflow}
+        fieldPaths: ["spec.arguments.parameters.[name=git-branch].value"]
+  - source: {kind: ConfigMap, name: values, fieldPath: data.git-user-name}
+    targets:
+      - select: {kind: WorkflowTemplate, name: deploy-workflow}
+        fieldPaths: ["spec.arguments.parameters.[name=git-user-name].value"]
+  - source: {kind: ConfigMap, name: values, fieldPath: data.git-user-email}
+    targets:
+      - select: {kind: WorkflowTemplate, name: deploy-workflow}
+        fieldPaths: ["spec.arguments.parameters.[name=git-user-email].value"]
+  - source: {kind: ConfigMap, name: values, fieldPath: data.argocd-app}
+    targets:
+      - select: {kind: WorkflowTemplate, name: deploy-workflow}
+        fieldPaths: ["spec.arguments.parameters.[name=argocd-app].value"]
+      - select: {kind: ClusterRole, name: comfyui-workflow-deployer}
+        fieldPaths: ["rules.0.resourceNames.0"]

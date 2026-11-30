@@ -1,0 +1,59 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: comfyui-{WORKSPACE}
+  labels:
+    app.kubernetes.io/name: comfyui
+    comfyui.jamandtea.net/workspace: "{WORKSPACE}"
+    comfyui.jamandtea.net/type: dev
+spec:
+  replicas: 0
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: comfyui
+      comfyui.jamandtea.net/workspace: "{WORKSPACE}"
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: comfyui
+        comfyui.jamandtea.net/workspace: "{WORKSPACE}"
+        comfyui.jamandtea.net/type: dev
+        kai.scheduler/queue: standard
+    spec:
+      schedulerName: kai-scheduler
+      priorityClassName: standard
+      tolerations:
+        - key: nvidia.com/gpu
+          operator: Exists
+          effect: NoSchedule
+        - key: node.jamandtea.net/preemptible
+          operator: Exists
+          effect: NoSchedule
+      containers:
+        - name: comfyui
+          image: "{COMFYUI_IMAGE}"
+          env:
+            - name: COMFYUI_MODE
+              value: dev
+          ports:
+            - containerPort: 8188
+          resources:
+            requests:
+              nvidia.com/gpu: "1"
+              memory: 32Gi
+              cpu: "4"
+            limits:
+              nvidia.com/gpu: "1"
+              memory: 32Gi
+          volumeMounts:
+            - name: workspace
+              mountPath: /workspace
+            - name: shared-models
+              mountPath: /models
+      volumes:
+        - name: workspace
+          persistentVolumeClaim:
+            claimName: workspace-{WORKSPACE}
+        - name: shared-models
+          persistentVolumeClaim:
+            claimName: comfyui-models

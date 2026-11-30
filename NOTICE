@@ -1,0 +1,21 @@
+tcluster-art
+Copyright 2026 Jam & Tea Studios, Inc.
+
+This product is released under the Apache License, Version 2.0 (see LICENSE).
+It was built by J Aaron Farr, the Jam & Tea Studios engineering team and its
+contractors, with Claude Code.
+
+This product includes or derives from third-party material:
+
+- containers/trainer: training loop, loss and checkpoint logic ported from the
+  Hugging Face diffusers example training scripts
+  (https://github.com/huggingface/diffusers), Copyright The HuggingFace Team,
+  Apache License 2.0.
+
+This product does not include ComfyUI or its custom nodes. The container image
+in containers/comfyui fetches them at build time; several are licensed under
+the GNU General Public License v3.0, and a built image is subject to those
+licenses.
+
+ComfyUI is a trademark of its owners. This project is not affiliated with or
+endorsed by Comfy Org.

@@ -1,0 +1,20 @@
+{
+  "description": "Text-to-image with Qwen-Image-2512 (fp8) and the Lightning 4-step LoRA, 1328x1328 by default. Weights are Apache-2.0. peak_vram_mib is an estimate from published file sizes, not a measurement.",
+  "type": "generation",
+  "prompt": {"node": "6", "field": "text"},
+  "negative_prompt": {"node": "7", "field": "text"},
+  "size": {
+    "width": {"node": "8", "field": "width"},
+    "height": {"node": "8", "field": "height"}
+  },
+  "extra": {
+    "seed": {"node": "9", "field": "seed"},
+    "steps": {"node": "9", "field": "steps"}
+  },
+  "resources": {
+    "peak_vram_mib": 34816,
+    "peak_vram_source": "estimate-pending-measurement",
+    "peak_vram_notes": "Estimate, not measured. Sum of the published weight files (diffusion model fp8 19484 MiB + Lightning LoRA 810 MiB + Qwen2.5-VL 7B fp8 text encoder 8950 MiB + VAE 242 MiB = 29486 MiB), all resident under --highvram, plus 5 GiB for activations at 1328x1328 and CUDA context, rounded up to 256 MiB. Measure on your cluster and replace.",
+    "pool_class": "critical"
+  }
+}

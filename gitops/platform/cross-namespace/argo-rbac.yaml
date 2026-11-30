@@ -1,0 +1,34 @@
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: comfyui-platform-argo
+  namespace: argo-workflows
+  labels:
+    app.kubernetes.io/name: comfyui
+    comfyui.jamandtea.net/type: platform
+rules:
+  # Submit, watch and cancel workflows (cancel sets spec.shutdown, an
+  # update). Templates are only referenced, never written.
+  - apiGroups: ["argoproj.io"]
+    resources: ["workflows"]
+    verbs: ["create", "get", "list", "watch", "update", "delete"]
+  - apiGroups: ["argoproj.io"]
+    resources: ["workflowtemplates"]
+    verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: comfyui-platform-argo
+  namespace: argo-workflows
+  labels:
+    app.kubernetes.io/name: comfyui
+    comfyui.jamandtea.net/type: platform
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: comfyui-platform-argo
+subjects:
+  - kind: ServiceAccount
+    name: comfyui-platform
+    namespace: comfyui

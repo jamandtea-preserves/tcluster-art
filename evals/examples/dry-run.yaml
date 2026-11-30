@@ -1,0 +1,49 @@
+# The compare sweep with every provider swapped for its offline fake.
+# No network, no credentials, no GPU: fakes return small placeholder
+# PNGs derived from each request, so the whole pipeline (eval set, cell
+# IDs, cache, store, report) runs end to end. CI runs this.
+#
+#   imgevals run examples/dry-run.yaml
+#
+# Run it twice: the second run serves every cell from the local cache.
+schema_version: 1
+name: dry-run
+description: |
+  Offline dry run of the compare sweep with fake providers.
+
+eval_set:
+  source: file
+  path: eval-set.yaml
+
+providers:
+  - id: t2i-standard
+    type: comfyui-jobs
+    label: "Workflow: 30 steps (fake)"
+    fake: true
+    params:
+      workflow: text-to-image
+      inputs:
+        "6": {text: "{{prompt}}"}
+        "7": {text: "{{negative_prompt}}"}
+        "5": {width: "{{width}}", height: "{{height}}"}
+        "3": {seed: "{{seed}}", steps: 30}
+
+  - id: t2i-fast
+    type: comfyui-jobs
+    label: "Workflow: 8 steps (fake)"
+    fake: true
+    params:
+      workflow: text-to-image-fast
+      inputs:
+        "6": {text: "{{prompt}}"}
+        "7": {text: "{{negative_prompt}}"}
+        "5": {width: "{{width}}", height: "{{height}}"}
+        "3": {seed: "{{seed}}", steps: 8}
+
+  - id: hosted
+    type: openai-images
+    label: "Hosted model (fake)"
+    fake: true
+    params:
+      model: gpt-image-1
+      size: auto

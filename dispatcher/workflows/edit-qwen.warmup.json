@@ -1,0 +1,11 @@
+{
+  "description": "Loads the pool's models with one small, single-step edit of ComfyUI's bundled input/example.png. No uploaded assets.",
+  "inputs": {
+    "6": {"image": "example.png"},
+    "7": {"megapixels": 0.25},
+    "8": {"prompt": "warmup"},
+    "13": {"steps": 1, "seed": 0},
+    "15": {"filename_prefix": "warmup/edit-qwen"}
+  },
+  "input_images": []
+}

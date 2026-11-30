@@ -1,0 +1,117 @@
+# Minimal first run: the dispatcher and one small pool, nothing else.
+#
+# No platform service, training, jobs API, Redis, S3, gateway, KAI Scheduler,
+# External Secrets or Prometheus Operator. One workflow (t2i-small, FLUX.2
+# [klein] 4B, about 18 GiB peak VRAM) in one pool with one replica on a
+# 24 GB-class GPU, scheduled by the default scheduler. Reach it with
+# kubectl port-forward. See docs/deploying.md, "A Minimal First Run".
+#
+# You still need: NVIDIA GPU nodes with the GPU Operator (for the
+# nvidia.com/gpu.memory label), a ReadWriteMany storage class, the
+# dispatcher and ComfyUI images built and pushed, and the t2i-small model
+# files on the models volume (dispatcher/workflows/README.md, "Model Files").
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - ../../shared
+  - ../../production
+
+images:
+  - name: ghcr.io/your-org/comfyui-dispatcher
+    newName: ghcr.io/your-org/comfyui-dispatcher
+    newTag: latest
+
+patches:
+  # Drop the public route and its API key, and the Prometheus Operator object.
+  - patch: |-
+      $patch: delete
+      apiVersion: gateway.networking.k8s.io/v1
+      kind: HTTPRoute
+      metadata:
+        name: comfyui-api
+  - patch: |-
+      $patch: delete
+      apiVersion: gateway.envoyproxy.io/v1alpha1
+      kind: SecurityPolicy
+      metadata:
+        name: comfyui-api-auth
+  - patch: |-
+      $patch: delete
+      apiVersion: external-secrets.io/v1
+      kind: ExternalSecret
+      metadata:
+        name: gateway-api-key
+  - patch: |-
+      $patch: delete
+      apiVersion: monitoring.coreos.com/v1
+      kind: ServiceMonitor
+      metadata:
+        name: comfyui-dispatcher
+
+  # Serve only t2i-small.
+  - target: {kind: ConfigMap, name: comfyui-workflows}
+    patch: |-
+      - {op: remove, path: /data/t2i-qwen.json}
+      - {op: remove, path: /data/t2i-qwen.meta.json}
+      - {op: remove, path: /data/t2i-qwen.warmup.json}
+      - {op: remove, path: /data/edit-qwen.json}
+      - {op: remove, path: /data/edit-qwen.meta.json}
+      - {op: remove, path: /data/edit-qwen.warmup.json}
+
+  # One pool, one replica.
+  - patch: |-
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: comfyui-pool-config
+      data:
+        pool-config.yaml: |
+          policy: optimized
+          minReplicas: 1
+          maxReplicas: 1
+          poolClassDefaults:
+            standard:
+              replicas: 1
+          warmupOverrides:
+            flux-2-klein-4b.safetensors:
+              workflow: t2i-small
+
+  # Default scheduler, no jobs API (so no Redis or bucket), no IRSA role.
+  - patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: comfyui-dispatcher
+      spec:
+        template:
+          spec:
+            containers:
+              - name: dispatcher
+                env:
+                  - name: POOL_SCHEDULER
+                    value: "default"
+                  - name: POOL_TOLERATE_PREEMPTIBLE
+                    value: "false"
+                  - name: ENABLE_JOBS_API
+                    value: "false"
+                  - name: IMAGES_BUCKET
+                    value: ""
+                  - name: REDIS_ENDPOINT
+                    value: ""
+                  - name: COMFYUI_IMAGE
+                    value: ghcr.io/your-org/comfyui-platform:latest
+  - patch: |-
+      apiVersion: v1
+      kind: ServiceAccount
+      metadata:
+        name: comfyui-dispatcher
+        annotations:
+          eks.amazonaws.com/role-arn: null
+  - patch: |-
+      apiVersion: v1
+      kind: PersistentVolumeClaim
+      metadata:
+        name: comfyui-models
+      spec:
+        storageClassName: your-rwx-storage-class

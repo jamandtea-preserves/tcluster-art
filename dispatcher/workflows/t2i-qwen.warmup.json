@@ -1,0 +1,10 @@
+{
+  "description": "Loads the pool's models with one small, single-step image. No input assets.",
+  "inputs": {
+    "6": {"text": "warmup"},
+    "8": {"width": 512, "height": 512},
+    "9": {"steps": 1, "seed": 0},
+    "11": {"filename_prefix": "warmup/t2i-qwen"}
+  },
+  "input_images": []
+}

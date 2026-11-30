@@ -1,0 +1,19 @@
+# Protect PyTorch CUDA builds from being overwritten by custom node deps
+torch==2.10.0
+torchvision==0.25.0
+torchaudio==2.10.0
+
+# Prevent numpy 1.x/2.x split issues
+numpy>=2.0,<3
+
+# Use headless opencv — avoids opencv-python vs opencv-contrib-python conflict
+opencv-python-headless>=4.10
+
+# Keep transformers on 4.x (ComfyUI v0.20.1 requires >=4.50.3)
+transformers>=4.50.3,<5
+
+# Avoid protobuf conflicts at TensorFlow boundary
+protobuf>=4.25,<6
+
+# Pin comfy-aimdo to the version required by ComfyUI v0.20.1
+comfy-aimdo==0.2.14

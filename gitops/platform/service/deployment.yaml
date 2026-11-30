@@ -1,0 +1,98 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: comfyui-platform
+  labels:
+    app.kubernetes.io/name: comfyui
+    comfyui.jamandtea.net/type: platform
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: comfyui-platform
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: comfyui-platform
+        comfyui.jamandtea.net/type: platform
+    spec:
+      nodeSelector:
+        kubernetes.io/arch: amd64
+      serviceAccountName: comfyui-platform
+      containers:
+        - name: platform
+          image: ghcr.io/your-org/comfyui-platform-service:latest
+          ports:
+            - containerPort: 8090
+              name: http
+          env:
+            - name: TEMPLATE_DIR
+              value: /app/templates
+            - name: MODELS_DIR
+              value: /models/checkpoints
+            # Required: datasets and training outputs.
+            - name: S3_BUCKET
+              value: your-bucket-datasets
+            - name: AWS_REGION
+              value: us-east-1
+            # ReadWriteMany StorageClass for the shared models PVC and
+            # workspace volumes ({STORAGE_CLASS} in the templates).
+            - name: STORAGE_CLASS
+              value: your-rwx-storage-class
+            # ComfyUI image for dev instances ({COMFYUI_IMAGE} in the templates).
+            - name: COMFYUI_IMAGE
+              value: ghcr.io/your-org/comfyui-platform:latest
+            - name: ARGO_NAMESPACE
+              value: comfyui
+            # FQDN because mlflow lives in the `mlflow` namespace and we
+            # live in `comfyui` — a bare `mlflow` hostname would resolve
+            # (or rather fail to resolve) in the wrong namespace.
+            - name: MLFLOW_TRACKING_URI
+              value: "http://mlflow.mlflow.svc:5000"
+            - name: MLFLOW_UI_URL
+              value: "http://mlflow.your-tailnet.ts.net"
+            - name: DISPATCHER_URL
+              value: "http://comfyui-dispatcher:80"
+            # Required: public base URL of the dispatcher API.
+            - name: EXTERNAL_API_URL
+              value: "https://comfyui.example.com"
+            # "true" offers the MCP deploy_workflow tool, which pushes to
+            # your GitOps repository with a write token. See docs/deploying.md.
+            - name: ENABLE_DEPLOY_WORKFLOW
+              value: "false"
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          livenessProbe:
+            httpGet:
+              path: /api/instances
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 30
+          readinessProbe:
+            httpGet:
+              path: /api/instances
+              port: http
+            initialDelaySeconds: 3
+            periodSeconds: 10
+          volumeMounts:
+            - name: templates
+              mountPath: /app/templates
+              readOnly: true
+            # Writable so platform-service can upload input images to /models/input/
+            # for production pool LoadImage nodes. Was read-only before this.
+            # TODO: security review — consider a dedicated subpath mount for /models/input
+            # so the rest of /models stays read-only.
+            - name: shared-models
+              mountPath: /models
+      volumes:
+        - name: templates
+          configMap:
+            name: comfyui-templates
+        - name: shared-models
+          persistentVolumeClaim:
+            claimName: comfyui-models

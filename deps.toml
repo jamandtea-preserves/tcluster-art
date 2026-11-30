@@ -1,0 +1,29 @@
+# deps.toml
+# Project tool dependencies
+
+# Include pre-defined tool bundles:
+#   "baseline" - Standalone modern CLI tools (28 tools, no Python/Perl)
+#   "complete" - Comprehensive dev environment (58 tools)
+[bundles]
+include = ["baseline"]
+
+# Project-specific tools (in addition to bundles)
+[tools]
+go = "1.26"
+nodejs = "22"
+
+# Kubernetes
+kubectl = "*"
+kustomize = "*"
+
+# Containers
+# podman = "*"
+
+# AWS (optional: only needed for S3/ECR work against AWS)
+# awscli2 = "*"
+
+# Python (for training container development/testing)
+python312 = "*"
+
+# Analytics (for dispatcher-perf-report.py and ad-hoc event/log queries)
+duckdb = "*"

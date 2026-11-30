@@ -1,0 +1,39 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: comfyui
+
+resources:
+  - service/deployment.yaml
+  - service/service.yaml
+  - service/rbac.yaml
+  - training/workflow-template.yaml
+  - training/workflow-template-2gpu.yaml
+  - training/workflow-template-4gpu.yaml
+  - training/workflow-template-8gpu.yaml
+  - training/caption-template.yaml
+  - training/model-download-template.yaml
+  - training/training-sa.yaml
+  - training/hf-secrets.yaml
+  - training/download-secrets.yaml
+  - deployment/deploy-workflow-template.yaml
+  - deployment/external-secret.yaml
+  - deployment/serviceaccount.yaml
+  - cross-namespace/argo-rbac.yaml
+
+# Workspace templates rendered by the platform service (see templates/README.md).
+configMapGenerator:
+  - name: comfyui-templates
+    files:
+      - templates/deployment.yaml
+      - templates/service.yaml
+      - templates/pvc.yaml
+    options:
+      disableNameSuffixHash: true
+      labels:
+        app.kubernetes.io/name: comfyui
+        comfyui.jamandtea.net/type: platform
+
+commonLabels:
+  app.kubernetes.io/part-of: comfyui
+  tcluster.jamandtea.net/managed-by: gitops

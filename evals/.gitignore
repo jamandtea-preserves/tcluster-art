@@ -1,0 +1,12 @@
+# Build output
+bin/
+
+# Eval sets and run outputs (the default --work-dir)
+work/
+
+# Editors and OS
+.idea/
+.vscode/
+*.swp
+*~
+.DS_Store

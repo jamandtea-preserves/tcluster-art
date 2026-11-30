@@ -1,0 +1,65 @@
+apiVersion: argoproj.io/v1alpha1
+kind: WorkflowTemplate
+metadata:
+  name: model-download
+  namespace: comfyui
+spec:
+  entrypoint: download
+  serviceAccountName: lora-training
+  arguments:
+    parameters:
+      - name: source
+      - name: dest-folder
+        value: "checkpoints"
+      - name: filename
+        value: ""
+  volumes:
+    - name: shared-models
+      persistentVolumeClaim:
+        claimName: comfyui-models
+  templates:
+    - name: download
+      metadata:
+        labels:
+          kai.scheduler/queue: standard
+      container:
+        image: ghcr.io/your-org/comfyui-model-downloader:latest
+        command: [python, download.py]
+        args:
+          - "--source={{workflow.parameters.source}}"
+          - "--dest-folder={{workflow.parameters.dest-folder}}"
+          - "--filename={{workflow.parameters.filename}}"
+          - "--models-dir=/models"
+        env:
+          # Hosts a direct-URL download may start from (exact or parent
+          # domain, comma-separated; "*" for any public host). Hugging Face
+          # sources go through the Hub client. Redirects must stay on public
+          # addresses. See containers/downloader/download.py.
+          - name: DOWNLOAD_ALLOWED_HOSTS
+            value: "huggingface.co,civitai.com"
+          - name: CIVITAI_API_TOKEN
+            valueFrom:
+              secretKeyRef:
+                name: model-download-secrets
+                key: CIVITAI_API_TOKEN
+                optional: true
+          - name: HF_TOKEN
+            valueFrom:
+              secretKeyRef:
+                name: hf-secrets
+                key: HF_TOKEN
+                optional: true
+        resources:
+          requests:
+            memory: 4Gi
+            cpu: "1"
+          limits:
+            memory: 8Gi
+            cpu: "2"
+        volumeMounts:
+          - name: shared-models
+            mountPath: /models
+      schedulerName: kai-scheduler
+      priorityClassName: standard
+      nodeSelector:
+        kubernetes.io/arch: amd64

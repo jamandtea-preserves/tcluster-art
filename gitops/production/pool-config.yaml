@@ -1,0 +1,32 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: comfyui-pool-config
+  labels:
+    app.kubernetes.io/name: comfyui
+    comfyui.jamandtea.net/type: dispatcher-config
+data:
+  pool-config.yaml: |
+    # policy: optimized | single | per-workflow | manual | none
+    # (see docs/guides/dispatcher.md). `none` drains every pool.
+    policy: optimized
+    minReplicas: 1
+    maxReplicas: 8
+    poolClassDefaults:
+      critical:
+        replicas: 2
+      standard:
+        replicas: 1
+    # Which workflow warms up a new pod of the pool whose primary checkpoint
+    # is the key. Without an override the dispatcher picks one itself; point
+    # each pool at a workflow that has an asset-free <name>.warmup.json.
+    # Keys and workflow names refer to the examples in dispatcher/workflows/.
+    # With `optimized`, the three examples make three pools: one per
+    # checkpoint, each placed by its declared peak VRAM.
+    warmupOverrides:
+      qwen_image_2512_fp8_e4m3fn.safetensors:
+        workflow: t2i-qwen
+      qwen_image_edit_2511_bf16.safetensors:
+        workflow: edit-qwen
+      flux-2-klein-4b.safetensors:
+        workflow: t2i-small

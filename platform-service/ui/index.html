@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>tcluster-art (unofficial ComfyUI platform)</title>
+  <link rel="stylesheet" href="/src/style.css">
+</head>
+<body>
+  <div id="app">
+    <div class="header">
+      <div class="header-title">
+        <div class="title-row">
+          <h1>tcluster-art <span class="unofficial">(unofficial ComfyUI platform)</span></h1>
+        </div>
+        <div id="commit-sha" class="commit-sha"></div>
+      </div>
+      <button id="refresh-btn" onclick="window.manualRefresh()">Refresh</button>
+    </div>
+
+    <div id="error" class="error" hidden></div>
+
+    <nav class="tab-nav">
+      <button class="tab-btn active" data-tab="instances">Instances</button>
+      <button class="tab-btn" data-tab="models">Models</button>
+      <button class="tab-btn" data-tab="datasets">Datasets</button>
+      <button class="tab-btn" data-tab="lora-training">LoRA Training</button>
+      <button class="tab-btn" data-tab="workflows">Workflows</button>
+      <button class="tab-btn" data-tab="mcp">MCP</button>
+    </nav>
+
+    <!-- Instances Tab -->
+    <div id="tab-instances" class="tab-content active">
+      <div id="gpu-nodes" class="gpu-summary"></div>
+      <div class="grid">
+        <section>
+          <h2>Workspaces</h2>
+          <form id="create-form" class="create-form">
+            <input type="text" id="workspace-name" placeholder="workspace-name" pattern="[a-z0-9][a-z0-9-]*[a-z0-9]" required>
+            <button type="submit">Create</button>
+          </form>
+          <div id="workspaces" class="list"></div>
+        </section>
+        <section>
+          <h2>Instances</h2>
+          <div id="instances" class="list"></div>
+        </section>
+      </div>
+    </div>
+
+    <!-- Datasets Tab -->
+    <div id="tab-datasets" class="tab-content">
+      <div id="datasets-list-view">
+        <div class="section-header">
+          <h2>Datasets</h2>
+          <button class="primary" onclick="window.showCreateDataset()">New Dataset</button>
+        </div>
+        <div id="create-dataset-form" class="form-section" hidden>
+          <h3>Create Dataset</h3>
+          <div class="form-group">
+            <label>Name</label>
+            <input type="text" id="dataset-name" placeholder="e.g. cyberpunk-character">
+          </div>
+          <div class="form-group">
+            <label>Type</label>
+            <div class="radio-group">
+              <div class="radio-option">
+                <input type="radio" name="dataset-type" id="type-character" value="character" checked>
+                <label for="type-character">Character</label>
+              </div>
+              <div class="radio-option">
+                <input type="radio" name="dataset-type" id="type-style" value="style">
+                <label for="type-style">Style</label>
+              </div>
+              <div class="radio-option">
+                <input type="radio" name="dataset-type" id="type-object" value="object">
+                <label for="type-object">Object</label>
+              </div>
+            </div>
+          </div>
+          <div class="form-group">
+            <label>Trigger Word</label>
+            <input type="text" id="dataset-trigger" placeholder="e.g. cybpnk">
+          </div>
+          <div class="card-actions" style="margin-top: 1rem;">
+            <button class="primary" onclick="window.createDataset()">Create</button>
+            <button onclick="window.hideCreateDataset()">Cancel</button>
+          </div>
+        </div>
+        <div id="datasets-list" class="dataset-list"></div>
+      </div>
+      <div id="dataset-detail-view" hidden>
+        <span class="back-link" onclick="window.showDatasetsList()">&larr; Back to datasets</span>
+        <div id="dataset-detail"></div>
+      </div>
+    </div>
+
+    <!-- Training Tab -->
+    <!-- Models Tab -->
+    <div id="tab-models" class="tab-content">
+      <div class="section-header">
+        <h2>Installed Models</h2>
+      </div>
+      <div id="models-list"></div>
+
+      <div class="form-section" style="margin-top: 1.5rem;">
+        <h3>Download Model</h3>
+        <div class="form-group">
+          <label>Source</label>
+          <input type="text" id="download-source" placeholder="HuggingFace model ID or URL">
+        </div>
+        <div class="form-group">
+          <label>Destination Folder</label>
+          <select id="download-dest">
+            <option value="checkpoints">checkpoints</option>
+            <option value="loras">loras</option>
+            <option value="vae">vae</option>
+            <option value="controlnet">controlnet</option>
+            <option value="clip">clip</option>
+            <option value="upscale_models">upscale_models</option>
+            <option value="embeddings">embeddings</option>
+            <option value="text_encoders">text_encoders</option>
+            <option value="diffusion_models">diffusion_models</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>Filename</label>
+          <input type="text" id="download-filename" placeholder="Optional filename override">
+        </div>
+        <div class="card-actions" style="margin-top: 1rem;">
+          <button class="primary" onclick="window.submitDownload()">Download</button>
+        </div>
+        <p class="help-text">Find models at huggingface.co or civitai.com. Paste the model ID (e.g. Qwen/Qwen-Image) or a direct download URL.</p>
+      </div>
+
+      <div style="margin-top: 1.5rem;">
+        <h2>Active Downloads</h2>
+        <div id="downloads-list"></div>
+      </div>
+
+      <div class="form-section" style="margin-top: 1.5rem;">
+        <h3>Production Input Images</h3>
+        <p class="help-text">Upload images for use with LoadImage nodes in production workflows. These are shared across all pool pods.</p>
+        <div id="input-image-upload-zone" class="upload-zone" onclick="document.getElementById('input-image-file').click()">
+          <div class="upload-zone-text">
+            <strong>Drop images here</strong> or click to browse<br>
+            PNG, JPG, WebP
+          </div>
+          <input type="file" id="input-image-file" multiple accept="image/*" hidden>
+        </div>
+        <div id="input-image-progress" hidden>
+          <div class="progress-bar-container">
+            <div id="input-image-progress-fill" class="progress-bar-fill" style="width:0%"></div>
+            <div id="input-image-progress-text" class="progress-bar-text">Uploading...</div>
+          </div>
+        </div>
+        <div id="input-image-result"></div>
+      </div>
+
+      <div class="form-section" style="margin-top: 1.5rem;">
+        <h3>Upload LoRA</h3>
+        <p class="help-text">Upload LoRA files directly from your machine. These are written to the shared EFS loras directory and become available to all pool pods.</p>
+        <div id="lora-upload-zone" class="upload-zone" onclick="document.getElementById('lora-upload-file').click()">
+          <div class="upload-zone-text">
+            <strong>Drop LoRA files here</strong> or click to browse<br>
+            .safetensors, .ckpt, .pt, .pth, .bin
+          </div>
+          <input type="file" id="lora-upload-file" multiple accept=".safetensors,.ckpt,.pt,.pth,.bin" hidden>
+        </div>
+        <div id="lora-upload-progress" hidden>
+          <div class="progress-bar-container">
+            <div id="lora-upload-progress-fill" class="progress-bar-fill" style="width:0%"></div>
+            <div id="lora-upload-progress-text" class="progress-bar-text">Uploading...</div>
+          </div>
+        </div>
+        <div id="lora-upload-result"></div>
+      </div>
+    </div>
+
+    <!-- LoRA Training Tab — sub-tabs: Train / Jobs / LoRAs -->
+    <div id="tab-lora-training" class="tab-content">
+      <div class="sub-tabs">
+        <button class="sub-tab-btn active" data-subtab="train" onclick="window.switchSubTab('train')">Train</button>
+        <button class="sub-tab-btn" data-subtab="jobs" onclick="window.switchSubTab('jobs')">Jobs</button>
+        <button class="sub-tab-btn" data-subtab="loras" onclick="window.switchSubTab('loras')">LoRAs</button>
+      </div>
+
+      <!-- Train sub-tab -->
+      <div id="subtab-train" class="sub-tab-content">
+        <div id="training-form" class="form-section">
+          <div class="form-group">
+            <label>Dataset</label>
+            <select id="train-dataset"></select>
+          </div>
+          <div class="form-group">
+            <label>Base Model</label>
+            <select id="train-model"></select>
+          </div>
+          <div class="form-group">
+            <label>LoRA Name</label>
+            <input type="text" id="train-lora-name" placeholder="e.g. mystyle-v1">
+          </div>
+          <div class="form-group">
+            <label>Trigger Word</label>
+            <input type="text" id="train-trigger" placeholder="auto-filled from dataset">
+          </div>
+          <div class="form-group">
+            <label>Preset</label>
+            <div id="preset-cards" class="preset-grid"></div>
+          </div>
+          <div class="form-group">
+            <label>GPUs per run</label>
+            <select id="train-num-gpus">
+              <option value="1">1 GPU — small datasets (&lt;10 images) or tight capacity</option>
+              <option value="2">2 GPUs — 2× data throughput</option>
+              <option value="4" selected>4 GPUs (recommended) — 4× data throughput, same wall-clock/step</option>
+              <option value="8">8 GPUs — full p4d node, benchmark runs</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>Captions</label>
+            <div class="caption-radio-group">
+              <label class="caption-radio-option">
+                <input type="radio" name="caption-mode" value="auto" checked>
+                <strong>Auto-caption with JoyCaption</strong>
+                <small>Generates a description per image and prepends your trigger word.</small>
+              </label>
+              <label class="caption-radio-option">
+                <input type="radio" name="caption-mode" value="existing">
+                <strong>Use existing .txt sidecars</strong>
+                <small>Include the trigger word in each file yourself.</small>
+              </label>
+              <label class="caption-radio-option">
+                <input type="radio" name="caption-mode" value="trigger-only">
+                <strong>Bare trigger word only</strong>
+                <small>Uses the trigger word as the caption for every image. Standard for style LoRAs.</small>
+              </label>
+            </div>
+          </div>
+          <div id="advanced-toggle" style="margin-bottom: 0.5rem;">
+            <button class="btn-small" onclick="window.toggleAdvanced()">Advanced Parameters</button>
+          </div>
+          <div id="advanced-params" class="advanced-params">
+            <div class="params-grid">
+              <div class="form-group">
+                <label>Steps</label>
+                <input type="number" id="train-steps" placeholder="1500">
+              </div>
+              <div class="form-group">
+                <label>Learning Rate</label>
+                <input type="text" id="train-lr" placeholder="1e-4">
+              </div>
+              <div class="form-group">
+                <label>LoRA Rank</label>
+                <input type="number" id="train-rank" placeholder="16">
+              </div>
+              <div class="form-group">
+                <label>Resolution</label>
+                <input type="number" id="train-resolution" placeholder="1024">
+              </div>
+              <div class="form-group">
+                <label>Sample Interval (steps)</label>
+                <input type="number" id="train-sample-interval" placeholder="500 (0 = disabled)">
+              </div>
+              <div class="form-group" style="grid-column: 1 / -1;">
+                <label>Sample Prompts — override (one per line)</label>
+                <textarea id="train-sample-prompts" rows="4" placeholder="Leave empty for defaults:&#10;{trigger}, a lighthouse on a rocky cliff at sunset&#10;{trigger}, a bowl of fruit on a wooden kitchen table&#10;{trigger}, a city street at night with neon signs in the rain&#10;{trigger}, a portrait of an old fisherman in a knitted sweater"></textarea>
+              </div>
+            </div>
+          </div>
+          <button class="primary" onclick="window.submitTraining()">Start Training</button>
+        </div>
+      </div>
+
+      <!-- Jobs sub-tab -->
+      <div id="subtab-jobs" class="sub-tab-content" style="display:none">
+        <div class="jobs-split">
+          <div class="jobs-split-list">
+            <div id="training-jobs" class="job-list"></div>
+          </div>
+          <div class="jobs-split-detail">
+            <div id="job-detail-panel"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- LoRAs sub-tab -->
+      <div id="subtab-loras" class="sub-tab-content" style="display:none">
+        <div class="loras-split">
+          <div class="loras-split-list">
+            <div id="loras-list"></div>
+          </div>
+          <div class="loras-split-detail">
+            <div id="lora-detail-inline"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    </div>
+
+    <!-- Workflows Tab -->
+    <div id="tab-workflows" class="tab-content">
+      <div id="workflows-pool-status" class="pool-status-bar"></div>
+      <div class="grid workflows-grid">
+        <section class="workflows-list-section">
+          <h2>Endpoints</h2>
+          <div id="workflows-list" class="list"></div>
+        </section>
+        <section class="workflows-test-section" id="workflow-test-panel" hidden>
+          <div class="workflow-test-header">
+            <h2 id="workflow-test-title">Test Workflow</h2>
+            <div class="api-toggle">
+              <button class="toggle-btn active" data-mode="openai" onclick="window.setApiMode('openai')">OpenAI</button>
+              <button class="toggle-btn" data-mode="native" onclick="window.setApiMode('native')">Native</button>
+            </div>
+          </div>
+          <div id="workflow-form-openai"></div>
+          <div id="workflow-form-native" hidden>
+            <div class="form-group">
+              <label>Request JSON</label>
+              <textarea id="native-json" rows="12" class="json-editor" spellcheck="false"></textarea>
+            </div>
+          </div>
+          <div class="card-actions" style="margin-top: 1rem;">
+            <button class="primary" id="workflow-submit-btn" onclick="window.submitWorkflowTest()">Generate</button>
+            <span id="workflow-timing" class="timing-label"></span>
+          </div>
+          <div id="workflow-error" class="error" hidden></div>
+          <div id="workflow-result" hidden>
+            <div id="workflow-result-image" class="result-image"></div>
+            <details class="result-details"><summary>Response JSON</summary><pre id="workflow-response-json" class="json-pre"></pre></details>
+            <details class="result-details"><summary>Request JSON</summary><pre id="workflow-request-json" class="json-pre"></pre></details>
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <!-- MCP Tab -->
+    <div id="tab-mcp" class="tab-content">
+      <h2>MCP Server</h2>
+      <p class="mcp-intro">Connect Claude Desktop or Claude Code to this platform's MCP server for AI-assisted workflow development, LoRA training, and model management.</p>
+
+      <div class="mcp-section">
+        <h3>Server URL</h3>
+        <div class="mcp-url-box">
+          <code id="mcp-url"></code>
+          <button class="btn-small" onclick="window.copyMcpUrl()">Copy</button>
+        </div>
+      </div>
+
+      <div class="mcp-section">
+        <h3>Claude Desktop</h3>
+        <p>Add to your Claude Desktop configuration file:</p>
+        <ul>
+          <li><strong>macOS</strong>: <code>~/Library/Application Support/Claude/claude_desktop_config.json</code></li>
+          <li><strong>Windows</strong>: <code>%APPDATA%\Claude\claude_desktop_config.json</code></li>
+          <li><strong>Linux</strong>: <code>~/.config/Claude/claude_desktop_config.json</code></li>
+        </ul>
+        <pre id="mcp-config-desktop" class="mcp-code"></pre>
+        <button class="btn-small" onclick="window.copyMcpDesktopConfig()">Copy Config</button>
+      </div>
+
+      <div class="mcp-section">
+        <h3>Claude Code</h3>
+        <p>Add to your project's <code>.claude/settings.json</code> or run:</p>
+        <pre id="mcp-config-code" class="mcp-code"></pre>
+        <button class="btn-small" onclick="window.copyMcpCodeConfig()">Copy Command</button>
+      </div>
+
+      <div class="mcp-section">
+        <h3>Available Tools</h3>
+        <div class="mcp-tools-list">
+          <div class="mcp-tool"><strong>list_instances</strong> &mdash; List ComfyUI dev instances</div>
+          <div class="mcp-tool"><strong>start_instance</strong> / <strong>stop_instance</strong> &mdash; Start or stop an instance</div>
+          <div class="mcp-tool"><strong>list_workspaces</strong> / <strong>create_workspace</strong> &mdash; Manage workspaces</div>
+          <div class="mcp-tool"><strong>gpu_summary</strong> &mdash; GPU node capacity</div>
+          <div class="mcp-tool"><strong>list_datasets</strong> / <strong>create_dataset</strong> &mdash; Manage training datasets</div>
+          <div class="mcp-tool"><strong>get_upload_urls</strong> &mdash; Get presigned URLs for image upload</div>
+          <div class="mcp-tool"><strong>auto_caption</strong> / <strong>update_caption</strong> &mdash; Caption dataset images</div>
+          <div class="mcp-tool"><strong>start_training</strong> / <strong>training_status</strong> &mdash; LoRA training jobs</div>
+          <div class="mcp-tool"><strong>list_loras</strong> &mdash; Browse trained LoRAs</div>
+          <div class="mcp-tool"><strong>list_all_models</strong> &mdash; Browse all installed models</div>
+          <div class="mcp-tool"><strong>download_model</strong> / <strong>download_status</strong> &mdash; Download models from HuggingFace</div>
+          <div class="mcp-tool"><strong>list_endpoints</strong> &mdash; Production workflow endpoints</div>
+        </div>
+      </div>
+
+      <div class="mcp-section">
+        <h3>Available Resources</h3>
+        <div class="mcp-tools-list">
+          <div class="mcp-tool"><strong>comfyui://guide</strong> &mdash; Dynamic platform guide with available models, instances, and workflow patterns</div>
+          <div class="mcp-tool"><strong>comfyui://openapi</strong> &mdash; ComfyUI OpenAPI spec for direct API interaction</div>
+          <div class="mcp-tool"><strong>comfyui://instance/{workspace}</strong> &mdash; Connection details for a specific instance</div>
+        </div>
+      </div>
+    </div>
+
+    <div id="copy-feedback" class="copy-feedback">Copied!</div>
+  </div>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

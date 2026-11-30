@@ -1,0 +1,14 @@
+# pinned 2026-11-29: was python:3.12-slim. 3.12.13 was the current 3.12 release at
+# the 2026-06-18 snapshot; slim then meant Debian trixie. Docker Hub rebuilt this tag
+# in August 2026, so the digest is that rebuild, not the one the snapshot pulled.
+FROM python:3.12.13-slim-trixie@sha256:229a2c5bfa27522db7815ea81f9bed70af17ccb9de9fc7ad142b1877b5830d36
+
+RUN apt-get update && apt-get install -y --no-install-recommends curl && \
+    rm -rf /var/lib/apt/lists/*
+
+# Fully pinned, hash-checked Python dependencies; see requirements.txt.
+COPY requirements.txt /tmp/requirements.txt
+RUN pip install --no-cache-dir --require-hashes -r /tmp/requirements.txt
+
+COPY download.py /app/download.py
+WORKDIR /app
