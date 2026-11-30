@@ -110,7 +110,19 @@ func main() {
 
 	addr := ":8090"
 	log.Printf("Platform service listening on %s", addr)
-	log.Fatal(http.ListenAndServe(addr, mux))
+	log.Fatal(http.ListenAndServe(addr, rootHandler(mux)))
+}
+
+// rootHandler refuses unsafe cross-origin browser requests to every route.
+//
+// Added for publication. The service has no authentication, and its REST
+// handlers decode a request body whatever its Content-Type, so a web page
+// open in the browser of anyone who can reach the service could POST to them
+// (start instances, delete workspaces) without a CORS preflight. The web UI
+// is served from the same origin, and API clients and coding agents send no
+// Origin or Sec-Fetch-Site header, so both still pass.
+func rootHandler(mux http.Handler) http.Handler {
+	return http.NewCrossOriginProtection().Handler(mux)
 }
 
 // requireEnv returns the value of a required environment variable and exits

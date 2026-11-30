@@ -51,6 +51,47 @@ snapshot. It is a substitute, not what ran.
 Pins are not reviews. Before you build, check each pinned commit, model revision and image
 against current advisories and its licence. Bump the ones you need to.
 
+## Known Vulnerabilities in the Pinned Dependencies
+
+When it was published (November 2026), GitHub's dependency scanning reported 112 known
+vulnerabilities in this repository: 7 critical, 58 high, 41 moderate and 6 low. Unlike tcluster's,
+most are in software that would run in the cluster.
+
+| Where | Alerts | What |
+|---|---|---|
+| Trainer image (`containers/trainer/requirements.txt`) | 61, 5 critical | `pillow` 12.2.0 accounts for most of them, including heap overflows in JPEG, FlashPix and TIFF handling and a Ghostscript argument injection ([GHSA-5x8w-8jj5-q52h](https://github.com/advisories/GHSA-5x8w-8jj5-q52h), [GHSA-w889-685w-c8fh](https://github.com/advisories/GHSA-w889-685w-c8fh) and others). The trainer decodes uploaded dataset images, so these matter. Fixed in 13.0.0. Also `diffusers` (fixed in 0.38.0), `transformers` (fixed in 5.10.0) and `accelerate` (a path traversal through checkpoint weight maps; no fixed release when we checked). |
+| Downloader image (`containers/downloader/requirements.txt`) | 16, 2 critical | `certifi` 2026.6.17 bundles root certificates whose intermediate CA keys were compromised ([GHSA-6q48-6c7w-9gw2](https://github.com/advisories/GHSA-6q48-6c7w-9gw2); fixed in 2026.10.18). `anyio` 4.14.0 can mis-encode TLS host names ([GHSA-82r6-8w77-94w6](https://github.com/advisories/GHSA-82r6-8w77-94w6); fixed in 4.14.2). Also `urllib3` (fixed in 2.8.0) and `filelock`. |
+| Platform service (`platform-service/go.mod`) | 7 | `github.com/modelcontextprotocol/go-sdk` v0.2.0 has four high advisories, fixed by 1.4.1. One is cross-site tool execution against MCP HTTP servers without authorization ([GHSA-89xv-2j6f-qhc8](https://github.com/advisories/GHSA-89xv-2j6f-qhc8)), which described this platform's MCP endpoint: a web page a user visited could call its tools. For publication we blocked that path in front of the SDK instead of upgrading it: the platform service refuses cross-origin browser requests on every route, and non-JSON POSTs to `/mcp` (see [the access section of the deployment guide](deploying.md#before-you-start-access)). The scan still reports the advisory, because it reads only the version. The other three stay open: DNS-rebinding protection for servers on localhost (this one is not), null characters in JSON, and case-insensitive field matching. Moving from v0.2.0 to v1 changes the SDK's API, so `internal/mcp/` has to be ported. Also `golang.org/x/net` and the AWS SDK. |
+| UI build (`platform-service/ui/package-lock.json`) | 18 | `vite` 8.0.2, `nanoid` and `postcss`. Most `vite` advisories affect only its development server, which the image does not run: it serves the built files. |
+| Dispatcher (`dispatcher/go.mod`) | 10 | `google.golang.org/grpc`, OpenTelemetry and `golang.org/x/net`, used by the tracing exporter. |
+
+The cross-origin guard above is the only change we made for these. Every dependency is still as pinned.
+
+Before building any image, update its pins and rebuild:
+
+```bash
+# Trainer: raise the pins in containers/trainer/requirements.txt (pillow>=13.0.0,
+# diffusers>=0.38.0, transformers>=5.10.0), then rebuild and retrain a small LoRA
+# to check the trainer still works; diffusers and transformers changes can break it.
+
+# Downloader: regenerate the hashed requirements without the snapshot date bound.
+uv pip compile req.in --python-version 3.12 --python-platform x86_64-unknown-linux-gnu \
+  --generate-hashes --no-header -o containers/downloader/requirements.txt
+
+# Go modules: in dispatcher/ and platform-service/. In platform-service/ this
+# moves the MCP SDK from v0.2.0 to v1, and the build fails until internal/mcp/
+# is ported to the v1 API.
+go get -u ./... && go mod tidy && go test ./...
+
+# UI.
+cd platform-service/ui && npm update && npm audit
+```
+
+`req.in` is described at the top of the downloader's `requirements.txt`. The scan covers only these
+manifests. It does not cover the ComfyUI image, whose Python packages are resolved at build time,
+nor the base images, custom nodes or OS packages. Scan the built images too, with a tool such as
+[Trivy](https://github.com/aquasecurity/trivy), before deploying anything.
+
 ## Deployment Review
 
 Start with [the deployment contract](deploying.md). Check Kubernetes APIs and controllers, GPU

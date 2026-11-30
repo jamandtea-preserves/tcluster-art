@@ -82,6 +82,20 @@ UI, the REST API and the MCP endpoint. Anyone who can reach it can:
   by default; the manual path is in the
   [dispatcher guide](guides/dispatcher.md#3-deploy-the-workflow).
 
+As we ran it, the service also trusted the browsers on that network. Its REST
+handlers decode a request body whatever its content type, and the MCP SDK it
+pins (go-sdk v0.2.0) checks neither a request's `Origin` nor its content type
+([GHSA-89xv-2j6f-qhc8](https://github.com/advisories/GHSA-89xv-2j6f-qhc8)).
+So a web page open in the browser of anyone who could reach the service could
+POST to the API or call the MCP tools, with no CORS preflight to stop it. For
+publication, the service refuses cross-origin browser requests on every route
+(`rootHandler` in `platform-service/cmd/server/main.go`), and `/mcp` also
+refuses any POST that is not JSON (`guardCrossSite` in
+`platform-service/internal/mcp/server.go`). The web UI is same-origin, and
+coding agents and scripts send no browser headers, so both still work. The
+SDK is still v0.2.0, with three other advisories open; see
+[the snapshot](snapshot.md#known-vulnerabilities-in-the-pinned-dependencies).
+
 Dev instances run the full ComfyUI UI, with ComfyUI-Manager installed, so
 anyone who can reach an instance can install custom nodes and run arbitrary
 code in that pod.
@@ -126,7 +140,9 @@ LoRA promotion accepts only training checkpoints; the ArgoCD permission is
 limited to one Application; and the dispatcher no longer connects to a pod a
 caller names. The Jobs API's `pin_pod` field is gone, and a native output
 fetch with `?pod=` is served only from a pod currently in that workflow's
-pool. None of this adds authentication.
+pool. The platform service refuses cross-origin browser requests on every
+route, and its MCP endpoint refuses non-JSON POSTs, which the pinned SDK did
+not check. None of this adds authentication.
 
 ## A Minimal First Run
 
